@@ -1,90 +1,82 @@
 <div align="center">
-  <img src="docs/icon.png" alt="App Icon" width="100" />
-  <h1>RikkaHub</h1>
+  <img src="docs/icon.png" alt="App 图标" width="100" />
+  <h1>AirHub</h1>
 
-A native Android LLM chat client that supports switching between different providers for
-conversations 🤖💬
+一个原生Android LLM 聊天客户端，支持切换不同的供应商进行聊天，基于Rikkahub进行二次开发，遵守原项目的开源协议及其相关要求（如：不进行商业化）。
 
-Click to join our Discord server 👉 [【RikkaHub】](https://discord.gg/9weBqxe5c4)
-
-[简体中文](README_ZH_CN.md) | [繁體中文](README_ZH_TW.md) | English
 </div>
 
 <div align="center">
-  <img src="docs/img/poster.png" alt="RikkaHub" width="800" />
+  <img src="docs/img/poster.png" alt="AirHub" width="800" />
 </div>
 
-## 🚀 Download
 
-🔗 [Download from Website](https://rikka-ai.com/download) (Recommended)
+## 🚀 下载
 
-🔗 [Download from Google Play](https://play.google.com/store/apps/details?id=me.rerere.rikkahub)
+🔗 [不定期构建](https://github.com/MengLe01/Airhub/releases/tag/nightly)（不推荐，因为可能有bug）
+
+🔗 [稳定版本（但更新速度可能较慢）](https://github.com/MengLe01/Airhub/releases)（不推荐，因为功能不全）
 
 > [!WARNING]
-> There are many forked versions of RikkaHub. Issues with forks are unrelated to RikkaHub, so please use forks with caution to avoid privacy leaks or excessive permission requests.
+> RikkaHub 存在许多 fork 版本，本项目即为Rikkahub的一个 fork 。出现问题往往是因为本项目使用 vibecoding 时出现失误，与 RikkaHub 无关。
+> 请谨慎使用包括本项目在内的 fork 版本，建议使用Rikkahub官方版本（或者Vibecoding二次开发）
 
-## 💖 Sponsors
+## 💖 赞助商
 
-| Sponsor | Description |
-|:---:|:---|
-| <img src="docs/sponsors/yuncai.png" alt="云彩 AI" width="120" /><br /><b><a href="https://yuncai.chat/sign-up?utm_source=rik">云彩 AI☁️</a></b> | <b>云彩 AI — 让每一次心动，都在云彩相逢</b><br />站内主打 <b>AI RP（AI 角色扮演）</b>，稳定提供 <b>Claude、Gemini</b>，更有<b>自部署 DeepSeek 毫无限制</b>，畅聊无阻！价格实惠，<b>入站即送免费额度</b> 👉 <a href="https://yuncai.chat/sign-up?utm_source=rik">点击立即体验</a> |
-| <img src="docs/sponsors/cheapai.png" alt="CheapAI" width="50" /><br /><b><a href="https://cheapai.info/sign-up?utm_source=rik">CheapAI💸</a></b> | <b>CheapAI — 人如其名，把 API 价格打下来</b><br />独创<b>动态倍率</b>机制，随号池实时调价，花更少的钱跑更多 Token。预算有限直接冲高折扣的<b>跌破底价</b>；需要高稳也有<b>Pro / 官 Key 分组</b>可选，支持多种便捷支付 👉 <a href="https://cheapai.info/sign-up?utm_source=rik">立马省钱</a> |
-| <img src="docs/sponsors/sta1n.png" alt="STA1N API" width="50" /><br /><b><a href="https://sta1n.ai">STA1N API🍪</a></b> | 感谢<a href="https://sta1n.ai">STA1N API</a>对本项目的赞助！STA1N API 是一家专注于 RP（角色扮演）的 API 提供商。 |
-| <img src="docs/sponsors/api-mart.png" alt="APIMart" width="50" /><br /><b><a href="https://go.apimart.ai/gh-rikkahub">APIMart</a></b> | Thanks to APIMart for sponsoring this project! APIMart is a low-cost API platform for AI image & video generation — GPT-Image-2 from $0.006/image, 160+ images per dollar. One async API covers both image and video: submit a task, get an ID, fetch results via polling or callback. Batch tens of thousands of images without timeouts, switch models without changing code. Pay-as-you-go with no monthly fee — <a href="https://go.apimart.ai/gh-rikkahub">sign up here</a> to get started. |
-| <img src="docs/sponsors/naapi.png" alt="NaAPI 钠API" width="50" /><br /><b><a href="https://naapi.cc/register?aff=rikkahub">NaAPI 钠API</a></b> | 感谢<a href="https://naapi.cc/register?aff=rikkahub">NaAPI</a>（naapi.cc）对本项目的赞助！NaAPI 是一个兼容 OpenAI 的 LLM 网关，以优惠价格稳定提供 OpenAI、Anthropic、Google 等厂商的 300+ 款模型。只需一个 Base URL 和一个 Key 即可接入；多线路冗余、自动故障切换，长链路 SSE 不中断；严格按量付费，充值 1:1，无需订阅，无隐藏加价。 |
-| <img src="docs/sponsors/maru.png" alt="MaruCode" width="50" /><br /><b><a href="https://api.muteki.site/register?aff=Rikkahub&promo=Rikkahub">MaruCode</a></b> | <b><a href="https://api.muteki.site/register?aff=Rikkahub&promo=Rikkahub">MaruCode</a></b> 是一家偶尔做做慈善的小破站 API，自营号池，主要提供 Codex、Claude Code、GPT Image 等主流模型，支持 Websocket 协议，明码标价(Codex 0.25x, CC 1.5x)，透明汇率(1:1)，<a href="https://api.muteki.site/register?aff=Rikkahub&promo=Rikkahub">新用户注册送 2 刀</a>。<a href="https://images-2.muteki.site">生图工作台🖼️</a> |
+本项目没有任何赞助商
 
-## ✨ Features
+## ✨ （相比原项目的）功能特色
 
-- 🎨 Material 3 Expressive design
-- 📦 Workspace: a proot-based Linux agent environment
-- 📱 Phone Use: let the AI operate your phone
-- 🎬 Media generation (image and video)
-- 🔄 Multiple AI Provider Support: custom API / URL / models (all OpenAI, Google, Anthropic compatible api)
-- 🖥️ Web access for multi-platform use
-- 🛠️ MCP and Skills support
-- 📝 Markdown Rendering (with code highlighting, Latex formulas, tables, Mermaid)
-- 🔍 Search capabilities (Exa, Tavily, Zhipu, LinkUp, Brave, Perplexity, etc.)
-- 🧩 Prompt variables (model name, time, etc.)
-- 🤳 QR code export and import for providers
-- 🤖 Agent customization
-- 🧠 File-based memory
-- 📝 AI Translation
-- 🌐 Custom HTTP request headers and request bodies
-- 💌 Silly Tavern character card import
+- 更符合我的审美（侧边栏更简洁、支持粗粒度的日期分组以减少分组数、使用首字作为默认头像）
+- 更符合我的需求（隐藏不常用模型、添加字数统计）
+- bug更多
+- 性能更差
+- 更新缓慢
 
-## ✨ Development
+每一项具体改了什么、改在哪儿，见 [AIRHUB_CHANGES.md](AIRHUB_CHANGES.md)。
 
-> [!IMPORTANT]
-> This project does not accept pull requests (PRs).
+## ✨ （原项目的）功能特色
 
-This project is developed using [Android Studio](https://developer.android.com/studio).
+- 🎨 现代化安卓APP设计（Material 3 Expressive / 预测性返回）和 🌙 暗色模式
+- 📦 工作区：基于 proot 的 Linux 智能体环境
+- 🎬 媒体生成（图片、视频）
+- 🖥️ Web多端访问支持
+- 🛠️ MCP 与 Skills 支持
+- 🔄 多种类型的供应商支持，自定义 API / URL / 模型（目前支持 OpenAI、Google、Anthropic）
+- 🖼️ 多模态输入支持
+- 📝 Markdown 渲染（支持代码高亮、数学公式、表格、Mermaid）
+- 🔍 搜索功能（Exa、Tavily、Zhipu、LinkUp、Brave、Perplexity、..）
+- 🧩 Prompt 变量（模型名称、时间等）
+- 🤳 二维码导出和导入提供商
+- 🤖 智能体自定义
+- 🧠 基于文件的记忆
+- 📝 AI翻译
+- 🌐 自定义HTTP请求头和请求体
 
-Technology stack documentation:
+## ✨ 开发
 
-- [Kotlin](https://kotlinlang.org/) (Development language)
-- [Koin](https://insert-koin.io/) (Dependency Injection)
-- [Jetpack Compose](https://developer.android.com/jetpack/compose) (UI framework)
-- [DataStore](https://developer.android.com/topic/libraries/architecture/datastore) (Preference data
-  storage)
-- [Room](https://developer.android.com/training/data-storage/room) (Database)
-- [Coil](https://coil-kt.github.io/coil/) (Image loading)
-- [Material 3 Expressive](https://m3.material.io/) (UI design)
-- [Navigation 3](https://developer.android.com/guide/navigation/navigation-3) (Navigation)
-- [Okhttp](https://square.github.io/okhttp/) (HTTP client)
-- [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) (JSON serialization)
+本项目使用[Vibe Coding](https://en.wikipedia.org/wiki/Vibe_coding)开发。
+
+技术栈文档:
+
+- [Claude Code](https://github.com/anthropics/claude-code) (使用的Harness)
+- [CodeX](https://github.com/openai/codex) (使用的Harness)
+- [OpenCode](https://github.com/anomalyco/opencode) (使用的Harness)
+- [DeepSeek](https://www.deepseek.com) (使用的LLM)
+- [GPT](https://chatgpt.com) (使用的LLM)
 
 > [!TIP]
-> You need a `google-services.json` file at `app` folder to build the app.
+> 你不需要在 app 文件夹下添加 google-services.json 文件就能构建应用，因为我把firebase依赖去掉了。
 
-## 💰 Donate
+## 💰 捐赠
 
-* [Ko-fi](https://ko-fi.com/reovodev)
-* [爱发电](https://afdian.com/a/reovo)
+欢迎token投喂喵，欢迎token投喂谢谢喵~（
 
 ## ⭐ Star History
 
-If you like this project, please give it a star ⭐
+如果喜欢这个项目或上游项目，请给个Star⭐
+
+（上游项目rikkahub的Star情况如下：）
 
 <a href="https://www.star-history.com/?type=date&repos=re-ovo%2Frikkahub">
  <picture>
@@ -94,6 +86,6 @@ If you like this project, please give it a star ⭐
  </picture>
 </a>
 
-## 📄 License
+## 📄 许可证
 
-This project is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0).
+本项目基于 [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0) 开源。
