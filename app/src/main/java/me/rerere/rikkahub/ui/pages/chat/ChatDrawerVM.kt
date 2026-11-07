@@ -31,6 +31,13 @@ import me.rerere.rikkahub.data.repository.memoryId
 import me.rerere.rikkahub.service.ChatService
 import kotlin.uuid.Uuid
 
+private data class ConversationQuery(
+    val assistantId: Uuid,
+    val folderId: Uuid?,
+    val sortOrder: ConversationSortOrder,
+    val groupingEnabled: Boolean,
+)
+
 class ChatDrawerVM(
     private val context: Application,
     private val settingsStore: SettingsStore,
@@ -47,6 +54,10 @@ class ChatDrawerVM(
 
     private val sortOrderFlow = settingsStore.settingsFlow
         .map { it.displaySetting.conversationSortOrder }
+        .distinctUntilChanged()
+
+    private val groupingEnabledFlow = settingsStore.settingsFlow
+        .map { it.displaySetting.enableSidebarDateGrouping }
         .distinctUntilChanged()
 
     // 当前选中的文件夹筛选，null 表示「未归类」视图
@@ -68,17 +79,24 @@ class ChatDrawerVM(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val conversations: Flow<PagingData<ConversationListItem>> =
-        combine(assistantIdFlow, _selectedFolderId, sortOrderFlow) { assistantId, folderId, sortOrder ->
-            Triple(assistantId, folderId, sortOrder)
+        combine(assistantIdFlow, _selectedFolderId, sortOrderFlow, groupingEnabledFlow) {
+            assistantId, folderId, sortOrder, groupingEnabled ->
+            ConversationQuery(assistantId, folderId, sortOrder, groupingEnabled)
         }
-            .flatMapLatest { (assistantId, folderId, sortOrder) ->
+            .flatMapLatest { query ->
+                val assistantId = query.assistantId
+                val folderId = query.folderId
+                val sortOrder = query.sortOrder
+                val groupingEnabled = query.groupingEnabled
                 val paging = if (folderId == null) {
                     conversationRepo.getUnfiledConversationsOfAssistantPaging(assistantId, sortOrder)
                 } else {
                     conversationRepo.getConversationsOfFolderPaging(folderId, sortOrder)
                 }
                 paging.map { pagingData ->
-                    pagingData.withConversationHeaders(sortOrder) { context.conversationDateLabel(it) }
+                    pagingData.withConversationHeaders(sortOrder) { date ->
+                        context.conversationDateGroup(date, groupingEnabled)
+                    }
                 }
             }
             .cachedIn(viewModelScope)

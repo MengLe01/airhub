@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.ui.pages.chat
 
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.Edit01
 import me.rerere.hugeicons.stroke.Folder01
 import me.rerere.hugeicons.stroke.Forward02
 import me.rerere.hugeicons.stroke.Pin
@@ -26,10 +27,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,15 +57,17 @@ import androidx.paging.PagingData
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.insertSeparators
 import androidx.paging.map
-import androidx.paging.compose.itemKey
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.ConversationSortOrder
 import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.ui.hooks.EditStateContent
+import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.ui.theme.extendColors
 import me.rerere.rikkahub.utils.mirrorForRtl
 import me.rerere.rikkahub.utils.toLocalString
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import kotlin.uuid.Uuid
 
 /**
@@ -72,6 +78,7 @@ sealed class ConversationListItem {
         val date: LocalDate,
         val label: String,
         val sortOrder: ConversationSortOrder = ConversationSortOrder.UPDATE_TIME,
+        val key: String = date.toString(),
     ) : ConversationListItem()
     data object PinnedHeader : ConversationListItem()
     data class Item(
@@ -98,10 +105,37 @@ fun Context.conversationDateLabel(date: LocalDate): String {
     }
 }
 
+/** 日期分组的键与标题 */
+data class ConversationDateGroup(val key: String, val label: String)
+
+/**
+ * 会话列表的日期分组。
+ *
+ * [groupingEnabled] 关掉时按天分组（键就是日期本身，标题显示具体日期），
+ * 打开后聚合成今天/昨天/7 天内/30 天内/按月，和侧边栏的设置保持一致。
+ */
+fun Context.conversationDateGroup(date: LocalDate, groupingEnabled: Boolean): ConversationDateGroup {
+    if (!groupingEnabled) {
+        return ConversationDateGroup(date.toString(), conversationDateLabel(date))
+    }
+    val today = LocalDate.now()
+    val daysAgo = ChronoUnit.DAYS.between(date, today)
+    return when {
+        daysAgo <= 0 -> ConversationDateGroup("today", getString(R.string.chat_page_today))
+        daysAgo == 1L -> ConversationDateGroup("yesterday", getString(R.string.chat_page_yesterday))
+        daysAgo < 7 -> ConversationDateGroup("within_7_days", getString(R.string.chat_page_within_7_days))
+        daysAgo < 30 -> ConversationDateGroup("within_30_days", getString(R.string.chat_page_within_30_days))
+        else -> ConversationDateGroup(
+            "month_${date.year}_${date.monthValue}",
+            getString(R.string.chat_page_month_group, date.year, date.monthValue),
+        )
+    }
+}
+
 /** 给按「置顶优先、再按时间」排好序的会话插入置顶标题和日期分组标题 */
 fun PagingData<Conversation>.withConversationHeaders(
     sortOrder: ConversationSortOrder,
-    dateLabel: (LocalDate) -> String,
+    dateGroup: (LocalDate) -> ConversationDateGroup,
 ): PagingData<ConversationListItem> = map { ConversationListItem.Item(it) }
     .insertSeparators<ConversationListItem.Item, ConversationListItem> { before, after ->
         when {
@@ -112,15 +146,17 @@ fun PagingData<Conversation>.withConversationHeaders(
 
             else -> {
                 val afterDate = after.conversation.sortDate(sortOrder)
-                val sameGroup = before != null &&
-                    !before.conversation.isPinned &&
-                    before.conversation.sortDate(sortOrder) == afterDate
-                if (sameGroup) {
+                val afterGroup = dateGroup(afterDate)
+                val beforeGroup = before
+                    ?.takeUnless { it.conversation.isPinned }
+                    ?.let { dateGroup(it.conversation.sortDate(sortOrder)) }
+                if (beforeGroup?.key == afterGroup.key) {
                     null
                 } else {
                     ConversationListItem.DateHeader(
                         date = afterDate,
-                        label = dateLabel(afterDate),
+                        key = afterGroup.key,
+                        label = afterGroup.label,
                         sortOrder = sortOrder,
                     )
                 }
@@ -138,6 +174,7 @@ fun ColumnScope.ConversationList(
     header: (@Composable () -> Unit)? = null,
     onClick: (Conversation) -> Unit = {},
     onDelete: (Conversation) -> Unit = {},
+    onEditTitle: (Conversation, String) -> Unit = { _, _ -> },
     onRegenerateTitle: (Conversation) -> Unit = {},
     onPin: (Conversation) -> Unit = {},
     onMoveToAssistant: (Conversation) -> Unit = {},
@@ -192,48 +229,55 @@ fun ColumnScope.ConversationList(
             }
         }
 
-        items(
-            count = conversations.itemCount,
-            key = conversations.itemKey { item ->
-                when (item) {
-                    // key 带上排序方式，避免切换排序后列表锚定到另一种排序下的同日期分组而发生跳动
-                    is ConversationListItem.DateHeader -> "date_${item.sortOrder}_${item.date}"
-                    is ConversationListItem.PinnedHeader -> "pinned_header"
-                    is ConversationListItem.Item -> item.conversation.id.toString()
-                }
-            }
-        ) { index ->
-            when (val item = conversations[index]) {
+        // 用索引遍历而不是 items( count )，因为 stickyHeader 只能在 LazyListScope 里按条目类型声明。
+        // peek 拿快照做类型判断，内容仍在 lambda 里取，保证分页的加载状态能被正确记录。
+        for (index in 0 until conversations.itemCount) {
+            when (val snapshotItem = conversations.peek(index)) {
                 is ConversationListItem.DateHeader -> {
-                    DateHeaderItem(
-                        label = item.label,
-                        modifier = Modifier.animateItem()
-                    )
+                    // key 带上来源与排序方式：切换助手/文件夹时 key 全变，日期标题按新条目淡入；
+                    // 切换排序时也按新条目处理，避免锚定到另一种排序下的同名分组
+                    stickyHeader(
+                        key = "date_${snapshotItem.sortOrder}_${snapshotItem.key}"
+                    ) {
+                        val header =
+                            conversations[index] as? ConversationListItem.DateHeader
+                                ?: snapshotItem
+                        DateHeaderItem(label = header.label)
+                    }
                 }
 
                 is ConversationListItem.PinnedHeader -> {
-                    PinnedHeader(
-                        modifier = Modifier.animateItem()
-                    )
+                    stickyHeader(key = "pinned_header") {
+                        conversations[index]
+                        PinnedHeader()
+                    }
                 }
 
                 is ConversationListItem.Item -> {
-                    ConversationItem(
-                        conversation = item.conversation,
-                        selected = item.conversation.id == current.id,
-                        loading = item.conversation.id in conversationJobs,
-                        onClick = onClick,
-                        onDelete = onDelete,
-                        onRegenerateTitle = onRegenerateTitle,
-                        onPin = onPin,
-                        onMoveToAssistant = onMoveToAssistant,
-                        onMoveToFolder = onMoveToFolder,
-                        modifier = Modifier.animateItem()
-                    )
+                    item(key = snapshotItem.conversation.id.toString()) {
+                        val item = conversations[index] as? ConversationListItem.Item
+                            ?: return@item
+                        ConversationItem(
+                            conversation = item.conversation,
+                            selected = item.conversation.id == current.id,
+                            loading = item.conversation.id in conversationJobs,
+                            onClick = onClick,
+                            onDelete = onDelete,
+                            onEditTitle = onEditTitle,
+                            onRegenerateTitle = onRegenerateTitle,
+                            onPin = onPin,
+                            onMoveToAssistant = onMoveToAssistant,
+                            onMoveToFolder = onMoveToFolder,
+                            modifier = Modifier.animateItem()
+                        )
+                    }
                 }
 
                 null -> {
                     // Placeholder for loading state
+                    item(key = "placeholder_$index") {
+                        conversations[index]
+                    }
                 }
             }
         }
@@ -265,27 +309,16 @@ private fun DateHeaderItem(
 private fun PinnedHeader(
     modifier: Modifier = Modifier
 ) {
-    Row(
+    Text(
         modifier = modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = HugeIcons.Pin,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = MaterialTheme.colorScheme.primary
-        )
-        Spacer(Modifier.size(8.dp))
-        Text(
-            text = stringResource(R.string.pinned_chats),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-    }
+        text = stringResource(R.string.pinned_chats),
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+    )
 }
 
 @Composable
@@ -295,6 +328,7 @@ private fun ConversationItem(
     loading: Boolean,
     modifier: Modifier = Modifier,
     onDelete: (Conversation) -> Unit = {},
+    onEditTitle: (Conversation, String) -> Unit = { _, _ -> },
     onRegenerateTitle: (Conversation) -> Unit = {},
     onPin: (Conversation) -> Unit = {},
     onMoveToAssistant: (Conversation) -> Unit = {},
@@ -310,6 +344,10 @@ private fun ConversationItem(
     }
     var showDropdownMenu by remember {
         mutableStateOf(false)
+    }
+    // 和聊天页点标题改名用的是同一套编辑状态与弹窗
+    val titleState = useEditState<String> { newTitle ->
+        onEditTitle(conversation, newTitle)
     }
     Box(
         modifier = modifier
@@ -339,15 +377,6 @@ private fun ConversationItem(
             )
             Spacer(Modifier.weight(1f))
 
-            // 置顶图标
-            AnimatedVisibility(conversation.isPinned) {
-                Icon(
-                    imageVector = HugeIcons.Pin,
-                    contentDescription = stringResource(R.string.conversation_list_pinned),
-                    modifier = Modifier.size(12.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
             AnimatedVisibility(loading) {
                 val generatingLabel = stringResource(R.string.conversation_list_generating)
                 Box(
@@ -379,6 +408,19 @@ private fun ConversationItem(
                             if (conversation.isPinned) HugeIcons.PinOff else HugeIcons.Pin,
                             null
                         )
+                    }
+                )
+
+                DropdownMenuItem(
+                    text = {
+                        Text(stringResource(id = R.string.chat_page_manual_edit_title))
+                    },
+                    onClick = {
+                        titleState.open(conversation.title)
+                        showDropdownMenu = false
+                    },
+                    leadingIcon = {
+                        Icon(HugeIcons.Edit01, null)
                     }
                 )
 
@@ -435,5 +477,42 @@ private fun ConversationItem(
                 )
             }
         }
+    }
+
+    titleState.EditStateContent { title, onUpdate ->
+        AlertDialog(
+            onDismissRequest = {
+                titleState.dismiss()
+            },
+            title = {
+                Text(stringResource(R.string.chat_page_edit_title))
+            },
+            text = {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = onUpdate,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        titleState.confirm()
+                    }
+                ) {
+                    Text(stringResource(R.string.chat_page_save))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        titleState.dismiss()
+                    }
+                ) {
+                    Text(stringResource(R.string.chat_page_cancel))
+                }
+            },
+        )
     }
 }

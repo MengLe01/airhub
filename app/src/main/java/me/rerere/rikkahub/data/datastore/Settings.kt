@@ -171,6 +171,7 @@ data class DisplaySetting(
     val showModelIcon: Boolean = false,
     val showModelName: Boolean = false,
     val showDateTimeInMessage: Boolean = false,
+    val enableSidebarDateGrouping: Boolean = true,
     val showTokenUsage: Boolean = true,
     val showThinkingContent: Boolean = true,
     val autoCloseThinking: Boolean = true,

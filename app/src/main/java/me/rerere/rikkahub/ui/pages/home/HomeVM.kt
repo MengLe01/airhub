@@ -18,7 +18,7 @@ import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.ui.pages.chat.ConversationListItem
-import me.rerere.rikkahub.ui.pages.chat.conversationDateLabel
+import me.rerere.rikkahub.ui.pages.chat.conversationDateGroup
 import me.rerere.rikkahub.ui.pages.chat.withConversationHeaders
 import kotlin.uuid.Uuid
 
@@ -34,7 +34,8 @@ class HomeVM(
         .distinctUntilChanged()
         .flatMapLatest { sortOrder ->
             conversationRepo.getAllConversationsPaging(sortOrder).map { pagingData ->
-                pagingData.withConversationHeaders(sortOrder) { context.conversationDateLabel(it) }
+                // 目前恒为聚合分组；接入「侧边栏日期分组」设置留待后续改动
+                pagingData.withConversationHeaders(sortOrder) { context.conversationDateGroup(it, true) }
             }
         }
         .cachedIn(viewModelScope)
