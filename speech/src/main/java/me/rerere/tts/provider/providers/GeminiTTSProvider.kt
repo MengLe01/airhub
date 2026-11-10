@@ -14,6 +14,7 @@ import me.rerere.tts.provider.TTSProvider
 import me.rerere.tts.provider.TTSProviderException
 import me.rerere.tts.provider.TTSProviderSetting
 import okhttp3.MediaType.Companion.toMediaType
+import me.rerere.common.net.NetworkChangeMonitor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -27,6 +28,11 @@ class GeminiTTSProvider : TTSProvider<TTSProviderSetting.Gemini> {
     private val httpClient = OkHttpClient.Builder()
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
+
+    init {
+        // 切网/断网后清掉池里的死连接，避免朗读请求复用已失效的 socket
+        NetworkChangeMonitor.register(httpClient)
+    }
     private val json = Json { ignoreUnknownKeys = true }
 
     @Serializable
