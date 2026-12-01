@@ -75,9 +75,11 @@ function toDownloadFileName(language: string): string {
 
 const LINE_NUMBER_CLASSES = cn(
   "block",
-  "before:mr-4",
+  // 行号列紧凑排布：数字右对齐放进 16px，右侧再留 12px 与代码分开。
+  // 原来的 w-8(32px) + mr-4(16px) 让一位数左边空出一大截，整体看着很散。
+  "before:mr-3",
   "before:inline-block",
-  "before:w-8",
+  "before:w-4",
   "before:text-right",
   "before:font-mono",
   "before:text-muted-foreground/50",
@@ -96,7 +98,16 @@ const CodeBlockBody = React.memo(
     showLineNumbers: boolean;
     wrapLines: boolean;
   }) => (
-    <pre className={cn("m-0 p-3 text-sm", wrapLines ? "whitespace-pre-wrap" : "whitespace-pre")}>
+    <pre
+      // 内边距由 markdown.css 的 `.code-block-content pre` 统一定义：
+      // 那里选择器权重更高，组件上的 padding class 会被盖掉，写了不生效。
+      // 这里只标记「是否显示行号」，样式按这个属性区分左内边距。
+      data-line-numbers={showLineNumbers ? "" : undefined}
+      className={cn(
+        "m-0 text-sm",
+        wrapLines ? "whitespace-pre-wrap" : "whitespace-pre",
+      )}
+    >
       <code
         className={cn(
           "font-mono leading-relaxed",

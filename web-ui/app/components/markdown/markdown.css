@@ -137,8 +137,18 @@
   @apply overflow-x-auto;
 }
 
+/* 代码块内边距在这里定，不在组件里：
+   `.markdown .code-block-content pre` 的选择器权重高于组件上的 Tailwind class，
+   写在那边的 pl/pr 会被这条整条盖掉，改了也没效果。
+   和 DeepSeek 一致取 16px；显示行号时行号列本身已占宽度，
+   左内边距减半，左侧才不会显得空。 */
 .markdown .code-block-content pre {
-  @apply !m-0 !rounded-none !border-0 p-3 text-sm;
+  @apply !m-0 !rounded-none !border-0 p-4 text-sm;
+}
+
+/* 行号模式：pre 上带 data-line-numbers（见 code-block.tsx），左侧收窄 */
+.markdown .code-block-content pre[data-line-numbers] {
+  @apply pl-2;
 }
 
 .markdown .code-block-content pre code {

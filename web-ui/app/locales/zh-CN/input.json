@@ -43,15 +43,15 @@
         "description": "让模型自动决定推理级别。"
       },
       "low": {
-        "label": "轻度推理",
+        "label": "轻度",
         "description": "模型将使用少量推理来回答问题。"
       },
       "medium": {
-        "label": "中度推理",
+        "label": "中度",
         "description": "模型将使用更多推理来回答问题。"
       },
       "high": {
-        "label": "重度推理",
+        "label": "重度",
         "description": "模型将使用大量推理来回答问题。"
       },
       "xhigh": {
@@ -106,8 +106,6 @@
     "delete_attachment_failed": "删除附件失败",
     "upload_image": "上传图片",
     "upload_document": "上传文档",
-    "export_conversation": "导出会话为 Markdown",
-    "export_conversation_with_reasoning": "导出会话为 Markdown（含推理过程）",
     "unsupported_file_skipped": "{{count}} 个文件因格式不支持已被跳过",
     "placeholder_ready": "输入消息...",
     "placeholder_not_ready": "请先选择会话",

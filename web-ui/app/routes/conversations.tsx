@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "react-router";
 
 import {
   ConversationQuickJump,
+  type ConversationQuickJumpItem,
   getConversationMessageAnchorId,
 } from "~/components/conversation-quick-jump";
 import { ConversationSidebar } from "~/components/conversation-sidebar";
@@ -15,18 +16,24 @@ import {
 } from "~/components/extended/conversation";
 import { ChatInput } from "~/components/input/chat-input";
 import { ChatMessage } from "~/components/message/chat-message";
+import { ConversationSearchButton } from "~/components/conversation-search-button";
 import { Button } from "~/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "~/components/ui/dropdown-menu";
 import { Drawer, DrawerContent } from "~/components/ui/drawer";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "~/components/ui/resizable";
 import { TypingIndicator } from "~/components/ui/typing-indicator";
-import { SidebarInset, SidebarProvider, SidebarTrigger } from "~/components/ui/sidebar";
+import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { useIsMobile } from "~/hooks/use-mobile";
 import { toConversationSummaryUpdate, useConversationList } from "~/hooks/use-conversation-list";
 import { useCurrentAssistant } from "~/hooks/use-current-assistant";
 import { useFolders } from "~/hooks/use-folders";
-import { useCurrentModel } from "~/hooks/use-current-model";
-import { getAssistantDisplayName, getModelDisplayName } from "~/lib/display";
 import { convertConversationToMarkdown, downloadMarkdown } from "~/lib/export-markdown";
+import { setComposerHeight } from "~/lib/composer-metrics";
 import { cn } from "~/lib/utils";
 import api, { sse } from "~/services/api";
 import { useChatInputStore, useAppStore } from "~/stores";
@@ -48,12 +55,13 @@ import {
   type UIMessagePart,
   isNoticeOnly,
 } from "~/types";
-import { MessageSquare } from "lucide-react";
+import { CirclePlus, FileDown, MessageSquare, Share } from "lucide-react";
 import Logo from "~/components/logo";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { v4 as uuidv4 } from "uuid";
+import type { StickToBottomContext } from "use-stick-to-bottom";
 import i18n from "~/i18n";
 
 type ConversationStreamEvent =
@@ -553,6 +561,7 @@ const ConversationTimeline = React.memo(
     settings,
     conversationAssistantId,
     contentClassName,
+    scrollContextRef,
     onEdit,
     onDelete,
     onFork,
@@ -569,6 +578,8 @@ const ConversationTimeline = React.memo(
     settings: Settings | null;
     conversationAssistantId: string | null;
     contentClassName?: string;
+    /** 拿到底部跟随实例，供外面「等滚到底」的轮询直接读滚动容器，避免全局查询 DOM */
+    scrollContextRef?: React.Ref<StickToBottomContext>;
     onEdit: (message: MessageDto) => void | Promise<void>;
     onDelete: (messageId: string) => Promise<void>;
     onFork: (messageId: string) => Promise<void>;
@@ -584,6 +595,39 @@ const ConversationTimeline = React.memo(
     const { t } = useTranslation("page");
     const canQuickJump =
       Boolean(activeId) && !detailLoading && !detailError && selectedNodeMessages.length > 1;
+    // 每个「轮次」一个刻度：遇到的用户消息开启新的一轮，它后面的助手回复、工具结果
+    // 都归入这一轮，直到下一条用户消息为止。开头若直接是助手消息（没有用户消息打头），
+    // 这一段整体算作单独的一轮，不拆散。
+    // 于是 aaauaaauuaaa 会得到 aaa | uaaa | u | uaaa 共 4 轮。
+    // 流式输出时 selectedNodeMessages 每个 token 都换新数组，直接把 items 挂在它上面
+    // 会让 quick jump 的滚动监听和锚点缓存逐 token 重建。轮次组成只由消息 id 序列决定，
+    // 所以先算 id 序列当依赖：轮次数量没变时 items 引用保持稳定。
+    // （preview 文本会因此略微滞后，定位气泡里可接受。）
+    const selectedNodeMessagesRef = React.useRef(selectedNodeMessages);
+    selectedNodeMessagesRef.current = selectedNodeMessages;
+    const jumpKey = React.useMemo(
+      () => selectedNodeMessages.map(({ message }) => message.id).join("|"),
+      [selectedNodeMessages],
+    );
+    const quickJumpItems = React.useMemo(() => {
+      if (!canQuickJump) return [];
+
+      const turns: ConversationQuickJumpItem[] = [];
+      for (const { message } of selectedNodeMessagesRef.current) {
+        if (isNoticeOnly(message)) continue;
+
+        if (message.role === "USER" || turns.length === 0) {
+          turns.push({
+            id: message.id,
+            // 用该轮首条消息的真实角色：开头那段可能没有用户消息，不能一律标成用户
+            role: message.role,
+            preview: getQuickJumpPreview(message, t),
+          });
+        }
+      }
+      return turns;
+      // jumpKey 是「轮次有没有变」的稳定信号，本身不参与计算
+    }, [canQuickJump, jumpKey, t]);
     const assistant = React.useMemo(() => {
       if (!settings || !conversationAssistantId) return null;
       return settings.assistants.find((item) => item.id === conversationAssistantId) ?? null;
@@ -604,9 +648,9 @@ const ConversationTimeline = React.memo(
     }, [settings]);
 
     return (
-      <Conversation className="flex-1 min-h-0">
+      <Conversation className="flex-1 min-h-0" contextRef={scrollContextRef}>
         <ConversationContent
-          className={cn("mx-auto w-full max-w-3xl gap-4 px-4 py-6", contentClassName)}
+          className={cn("ds-chat-column gap-4 px-4 py-6 md:px-11", contentClassName)}
         >
           {!activeId && !isHomeRoute && (
             <ConversationEmptyState
@@ -670,19 +714,12 @@ const ConversationTimeline = React.memo(
           )}
         </ConversationContent>
 
-        {canQuickJump ? (
-          <ConversationQuickJump
-            items={selectedNodeMessages
-              .filter(({ message }) => !isNoticeOnly(message))
-              .map(({ message }) => ({
-                id: message.id,
-                role: message.role,
-                preview: getQuickJumpPreview(message, t),
-              }))}
-          />
-        ) : null}
+        {canQuickJump ? <ConversationQuickJump items={quickJumpItems} /> : null}
 
-        <ConversationScrollButton />
+        <ConversationScrollButton
+          aria-label={t("conversations.header.scroll_to_bottom")}
+          title={t("conversations.header.scroll_to_bottom")}
+        />
       </Conversation>
     );
   },
@@ -696,6 +733,43 @@ export function meta() {
       content: i18n.t("page:conversations.meta.description"),
     },
   ];
+}
+
+/** 桌面端侧边栏展开时收起按钮在侧边栏里，收起后才在主区左上角出现；
+    移动端侧边栏是覆盖式抽屉，state 恒为桌面端的开合值，必须始终给出入口 */
+function CollapsedHeaderActions({
+  onSelect,
+  onCreateConversation,
+}: {
+  onSelect: (id: string) => void;
+  onCreateConversation: () => void;
+}) {
+  const { t } = useTranslation();
+  const { state, isMobile } = useSidebar();
+
+  // 移动端仍是单独的汉堡按钮，展开后交给抽屉
+  if (isMobile) {
+    return <SidebarTrigger className="text-muted-foreground hover:text-foreground" />;
+  }
+  if (state !== "collapsed") return null;
+
+  // 收起后和 DeepSeek 一致：左边留空不放 logo，三个入口收进一条胶囊
+  return (
+    <div className="ds-icon-cluster flex shrink-0 items-center">
+      <SidebarTrigger className="ds-icon-btn size-[34px]" />
+      <ConversationSearchButton className="ds-icon-btn size-[34px]" iconOnly onSelect={onSelect} />
+      <Button
+        aria-label={t("conversation_sidebar.new_conversation")}
+        className="ds-icon-btn size-[34px]"
+        onClick={onCreateConversation}
+        size="icon"
+        title={t("conversation_sidebar.new_conversation")}
+        variant="ghost"
+      >
+        <CirclePlus className="size-[18px]" />
+      </Button>
+    </div>
+  );
 }
 
 export default function ConversationsPage() {
@@ -716,7 +790,7 @@ function ConversationsPageInner() {
   const isMobile = useIsMobile();
   const { panel, closePanel } = useWorkbench();
 
-  const { settings, assistants, currentAssistantId, currentAssistant } = useCurrentAssistant();
+  const { settings, assistants, currentAssistantId } = useCurrentAssistant();
   const {
     folders,
     selectedFolderId,
@@ -748,7 +822,6 @@ function ConversationsPageInner() {
 
   const { detail, detailLoading, detailError, selectedNodeMessages, resetDetail } =
     useConversationDetail(activeId, updateConversationSummary);
-  const { currentModel, currentProvider } = useCurrentModel(detail);
 
   const {
     draftKey,
@@ -782,6 +855,20 @@ function ConversationsPageInner() {
     };
   }, [activeConversation?.title, t]);
   const isNewChat = isHomeRoute && !activeId;
+
+  // 欢迎语每次进来随机一条，下标只在挂载时抽一次，重渲染不会跳；
+  // 切语言时靠 t 重新取值
+  const welcomeIndex = React.useMemo(() => Math.floor(Math.random() * 4), []);
+  const welcomePrompts = React.useMemo(
+    () => [
+      t("conversations.welcome_prompt"),
+      t("conversations.welcome_prompt_2"),
+      t("conversations.welcome_prompt_3"),
+      t("conversations.welcome_prompt_4"),
+    ],
+    [t],
+  );
+  const welcomePrompt = welcomePrompts[welcomeIndex] ?? welcomePrompts[0];
   const showSuggestions =
     Boolean(activeId) && !detailLoading && !detailError && chatSuggestions.length > 0;
   const displaySuggestions = showSuggestions ? chatSuggestions : EMPTY_SUGGESTIONS;
@@ -1051,12 +1138,103 @@ function ConversationsPageInner() {
     }
   }, [hasWorkbenchPanel, isMobile]);
 
+  // 桌面端输入区浮在消息列表之上，需要实测高度给列表补底部留白，
+  // 否则最后一条会被输入卡遮住。走 CSS 变量而不是 state：
+  // 输入框随行数变高时会连续触发 ResizeObserver，setState 会把整页重渲染一遍，
+  // 改变量只让浏览器重算这一块布局。
+  const composerRef = React.useRef<HTMLDivElement>(null);
+  const chatContentRef = React.useRef<HTMLDivElement>(null);
+  // 底部跟随实例（Conversation 内部的 StickToBottom context），
+  // 给「等滚到底再显示内容」的轮询读滚动容器用
+  const timelineScrollContextRef = React.useRef<StickToBottomContext | null>(null);
+
+  React.useEffect(() => {
+    const element = composerRef.current;
+    const host = chatContentRef.current;
+    if (!element || !host) return;
+
+    const update = () => {
+      // 输入区现在是 absolute 浮层，量它自身高度即为需要让出的空间：
+      // 渐变属于容器背景，容器高度已经包含输入卡与上下的留白
+      const height = Math.round(element.getBoundingClientRect().height);
+      host.style.setProperty("--composer-height", `${height}px`);
+      // 同一个数值再写一份到模块级缓存：消息定位条每帧都要用它，
+      // 读 CSS 变量得走 getComputedStyle，会强制样式计算，所以不走变量。
+      setComposerHeight(height);
+    };
+
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [isMobile]);
+
+  // 进入已有对话时，消息是异步到达的：内容会先以「顶部」的滚动位置渲染出来，
+  // 再被 StickToBottom 拉到最底部，看起来就是内容闪一下又瞬移。
+  // 这里在滚动落到底之前先把列表藏起来（visibility 不占位变化，布局照常计算，
+  // 所以库仍然能算出正确的高度并滚到底），到底后再显示。
+  // 用「记录已揭示的会话 id」而不是布尔量：切走时自然变回未揭示，不会闪一帧旧内容。
+  const [revealedFor, setRevealedFor] = React.useState<string | null>(null);
+  const contentRevealed = revealedFor === activeId;
+
+  React.useEffect(() => {
+    if (contentRevealed || !activeId) return;
+    // 数据还没到，继续等
+    if (detailLoading || (!detail && !detailError)) return;
+    // 出错时直接显示，把错误状态露出来比一直空着好
+    if (detailError) {
+      setRevealedFor(activeId);
+      return;
+    }
+
+    // 最多等 12 帧；通常第二三帧就已经在底部了
+    let frame = 0;
+    let raf = 0;
+    const check = () => {
+      // 直接用底部跟随实例的 scrollRef，代替 document.querySelector('[role="log"] > div')：
+      // 少一次全局选择器遍历，也不会误命中别处的同名容器
+      const scroller = timelineScrollContextRef.current?.scrollRef.current ?? null;
+      frame += 1;
+      const atBottom =
+        !scroller || scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop < 2;
+      if (atBottom || frame >= 12) {
+        setRevealedFor(activeId);
+        return;
+      }
+      raf = requestAnimationFrame(check);
+    };
+    raf = requestAnimationFrame(check);
+    return () => cancelAnimationFrame(raf);
+  }, [activeId, contentRevealed, detail, detailError, detailLoading]);
+
+  // 分享 = 导出 Markdown。DeepSeek 在右上角放一个图标，点开才选导出粒度
+  const canShare = Boolean(detail && detail.messages.length > 0);
+  const handleExportConversation = React.useCallback(
+    (includeReasoning: boolean) => {
+      if (!detail || detail.messages.length === 0) return;
+      const content = convertConversationToMarkdown(detail, includeReasoning);
+      downloadMarkdown(content, `${detail.title || "conversation"}.md`);
+    },
+    [detail],
+  );
+
   const chatContent = (
     <div
-      className={cn("flex flex-1 flex-col min-h-0 overflow-hidden", isNewChat && "justify-center")}
+      ref={chatContentRef}
+      className={cn(
+        "relative flex flex-1 flex-col min-h-0 overflow-hidden",
+        // 新会话的欢迎块整体居中，但容器留 64px 底边距，视觉上比正中高 32px
+        isNewChat && "justify-center pb-16",
+      )}
     >
       {!isNewChat && (
-        <div className="relative flex min-h-0 flex-1">
+        <div
+          className={cn(
+            "relative flex min-h-0 flex-1",
+            // 滚动落到底之前先藏起来，避免看到内容从顶部瞬移到底部
+            !contentRevealed && "invisible",
+          )}
+        >
           <ConversationTimeline
             activeId={activeId}
             isHomeRoute={isHomeRoute}
@@ -1066,6 +1244,8 @@ function ConversationsPageInner() {
             isGenerating={detail?.isGenerating ?? false}
             settings={settings}
             conversationAssistantId={detail?.assistantId ?? null}
+            contentClassName="md:pb-[calc(var(--composer-height,0px)+12px)]"
+            scrollContextRef={timelineScrollContextRef}
             onEdit={handleStartEdit}
             onDelete={handleDeleteMessage}
             onFork={handleForkMessage}
@@ -1076,18 +1256,28 @@ function ConversationsPageInner() {
         </div>
       )}
 
-      <div>
+      <div
+        ref={composerRef}
+        className={cn(
+          "shrink-0",
+          // 桌面端输入区浮在消息列表之上：宽度限制在正文列，水平居中。
+          // 不要 inset-x-0 或 w-full 通栏——通栏会盖住右侧滚动条，
+          // 滚到底时滑块被压在输入区底下，看起来就像滑不到底。
+          !isNewChat &&
+            "md:pointer-events-none md:absolute md:bottom-0 md:left-1/2 md:z-10 md:w-[calc(100%-2rem)] md:max-w-[var(--ds-chat-column)] md:-translate-x-1/2",
+        )}
+      >
         {isNewChat && (
-          <div className="mb-4 text-center">
-            <div className="mb-3 flex justify-center">
-              <div className="[&>svg]:size-16">
-                <Logo className="size-16 text-primary" />
-              </div>
-            </div>
-            <p className="text-lg text-muted-foreground">{t("conversations.welcome_prompt")}</p>
+          <div className="mb-[21px] flex items-center justify-center gap-2 px-4">
+            <Logo className="size-8 shrink-0 text-primary max-[439px]:size-7" />
+            <p className="text-2xl font-semibold leading-8 text-foreground max-[439px]:text-xl max-[439px]:leading-7">
+              {welcomePrompt}
+            </p>
           </div>
         )}
         <ChatInput
+          className={!isNewChat ? "md:pointer-events-auto" : undefined}
+          welcome={isNewChat}
           value={inputText}
           attachments={inputAttachments}
           conversation={detail}
@@ -1104,15 +1294,6 @@ function ConversationsPageInner() {
           onRemovePart={handleRemoveInputPart}
           onSend={handleSend}
           onStop={activeId ? handleStop : undefined}
-          onExportConversation={
-            detail && detail.messages.length > 0
-              ? (includeReasoning: boolean) => {
-                  const content = convertConversationToMarkdown(detail, includeReasoning);
-                  const filename = `${detail.title || "conversation"}.md`;
-                  downloadMarkdown(content, filename);
-                }
-              : undefined
-          }
         />
       </div>
     </div>
@@ -1152,20 +1333,44 @@ function ConversationsPageInner() {
         onMoveToFolder={handleMoveConversationToFolder}
       />
       <SidebarInset className="flex min-h-svh flex-col overflow-hidden">
-        <div className="flex items-center gap-2 border-b px-4 py-3">
-          <SidebarTrigger />
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-sm text-muted-foreground">
-              {activeConversation
-                ? activeConversation.title
-                : t("conversations.header.select_conversation")}
+        {/* 与侧边栏顶栏同高（h-16），展开时左右两侧顶边才对得齐 */}
+        <div className="flex h-16 shrink-0 items-center gap-2 px-4">
+          <CollapsedHeaderActions
+            onSelect={handleSelect}
+            onCreateConversation={handleCreateConversation}
+          />
+          {/* 选中会话后才显示标题，没有时不再留一行「请选择会话」占位 */}
+          {activeConversation ? (
+            <div className="min-w-0 flex-1 truncate text-base font-medium text-foreground">
+              {activeConversation.title}
             </div>
-            {currentModel && currentProvider ? (
-              <div className="truncate text-xs text-muted-foreground/80">
-                {`${getAssistantDisplayName(currentAssistant?.name)} / ${getModelDisplayName(currentModel.displayName, currentModel.modelId)} (${currentProvider.name})`}
-              </div>
-            ) : null}
-          </div>
+          ) : null}
+          {/* 和 DeepSeek 一致：会话里有内容时，右上角才出现分享入口 */}
+          {canShare && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  aria-label={t("conversations.header.share")}
+                  className="ds-icon-btn size-8 shrink-0"
+                  size="icon"
+                  title={t("conversations.header.share")}
+                  variant="ghost"
+                >
+                  <Share className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" side="bottom" sideOffset={6}>
+                <DropdownMenuItem onSelect={() => handleExportConversation(false)}>
+                  <FileDown className="size-4" />
+                  <span>{t("conversations.header.export_markdown")}</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => handleExportConversation(true)}>
+                  <FileDown className="size-4" />
+                  <span>{t("conversations.header.export_markdown_with_reasoning")}</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
 
         {!isMobile ? (

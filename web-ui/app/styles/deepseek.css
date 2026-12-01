@@ -1,0 +1,588 @@
+/**
+ * 定制样式总入口。app.css 只 import 一次，上游改动不会波及这里。
+ *
+ * 分两层：
+ *   1. 组件形状：不带 [data-theme]，所有配色主题共用（输入区按钮、胶囊、栏宽）；
+ *   2. 主题视觉：挂在 [data-theme="deepseek"] 下，只影响 DeepSeek 主题。
+ *
+ * 组件侧只负责挂 data-* 属性和 .ds-* 类名，具体尺寸与配色都在这里，
+ * 上游重排 JSX 时改这一份文件即可，不用在几十个 className 里找同样的数字。
+ */
+
+/* ============================================================
+ * 1. 组件形状
+ * ============================================================ */
+
+/* 会话正文栏宽：消息列表、输入区、回到底部按钮共用一个宽度 */
+.ds-chat-column {
+  width: 100%;
+  max-width: var(--ds-chat-column);
+  margin-inline: auto;
+}
+
+/* 输入区背景。
+   之前的问题不是渐变或高度，而是输入区用 inset-x-0 通栏，盖住了右侧滚动条；
+   现在宽度已限制在正文列（见 conversations.tsx 的 composer 类），
+   这里恢复成普通实色即可，不需要渐变。 */
+.ds-composer {
+  background-color: var(--background);
+  border-radius: 16px 16px 0 0;
+}
+
+/* 输入区与消息操作栏的 34px 圆形图标按钮 */
+.ds-icon-btn {
+  height: 34px;
+  min-width: 34px;
+  border-radius: 9999px;
+  color: var(--ds-label-caption);
+  transition:
+    background-color 150ms,
+    color 150ms;
+}
+
+.ds-icon-btn:hover:not(:disabled) {
+  background-color: var(--muted);
+  color: var(--foreground);
+}
+
+/* 主区左上角收起态的三个入口：一条描边胶囊，和 DeepSeek 一致 */
+.ds-icon-cluster {
+  height: 44px;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background-color: var(--background);
+  padding-inline: 4px;
+}
+
+.ds-icon-cluster .ds-icon-btn {
+  color: color-mix(in oklab, var(--foreground) 75%, transparent);
+}
+
+/* 输入区左侧的胶囊按钮：模型选择、深度思考 */
+.ds-pill {
+  height: 34px;
+  gap: 0.375rem;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  padding-inline: 0.75rem;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+/* 处于启用状态的胶囊（例如已打开深度思考）用主色描边 */
+.ds-pill[data-active="true"] {
+  border-color: color-mix(in oklab, var(--primary) 40%, transparent);
+  background-color: color-mix(in oklab, var(--primary) 8%, transparent);
+  color: var(--primary);
+}
+
+.ds-pill[data-active="true"]:hover:not(:disabled) {
+  background-color: color-mix(in oklab, var(--primary) 12%, transparent);
+  color: var(--primary);
+}
+
+/* 侧边栏「开启新对话」：白底胶囊 */
+[data-sidebar-new-chat] {
+  height: 40px;
+  gap: 0.375rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background-color: var(--card);
+  box-shadow: 0 2px 2px rgb(106 111 117 / 0.09);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+/* ============================================================
+ * 2. DeepSeek 主题视觉
+ * ============================================================ */
+
+/* 用户消息气泡：淡蓝底 + 22px 圆角 */
+[data-theme="deepseek"] [data-message-bubble="user"] {
+  background-color: var(--ds-chat-bubble);
+  color: var(--foreground);
+}
+
+/* 输入卡：白底 + 柔和阴影，代替默认的浅灰底 */
+[data-theme="deepseek"] [data-chat-input-card] {
+  border-color: var(--border);
+  background-color: var(--card);
+  box-shadow:
+    0 4px 12px 0 rgb(72 104 178 / 0.04),
+    0 2px 2px 0 rgb(72 104 178 / 0.01),
+    0 30px 60px 0 rgb(72 104 178 / 0.03);
+}
+
+/* 侧边栏条目：悬停是浅灰，选中是淡蓝。
+   ui/sidebar.tsx 里 hover 与 data-active 共用 --sidebar-accent，
+   不区分就会让人觉得「鼠标停在哪里，哪里就是当前会话」。 */
+[data-theme="deepseek"] [data-sidebar="menu-button"]:hover:not([data-active="true"]) {
+  background-color: var(--ds-sidebar-hover);
+}
+
+/* 选中条目用品牌蓝，且不加粗（ui/sidebar.tsx 默认给 active 加了 font-medium）。
+   要放在所有 :hover 规则之后、并同样写满各悬停分支，
+   否则悬停时会被后出现的规则盖成普通色。 */
+[data-theme="deepseek"] [data-sidebar="menu-button"][data-active="true"],
+[data-theme="deepseek"] [data-sidebar="menu-button"][data-active="true"]:hover,
+[data-theme="deepseek"]
+  [data-sidebar="menu-item"]:has([data-sidebar="menu-action"]:hover)
+  [data-sidebar="menu-button"][data-active="true"],
+[data-theme="deepseek"]
+  [data-sidebar="menu-item"]:has([data-sidebar="menu-action"][data-state="open"])
+  [data-sidebar="menu-button"][data-active="true"] {
+  color: var(--primary);
+  font-weight: 400;
+  background-color: var(--sidebar-accent);
+}
+
+/* 会话行与重命名输入框的圆角固定 12px，与 DeepSeek 一致。
+   不能直接用 rounded-xl：它等于 --radius + 4px，而本主题的 --radius 是 12px，
+   算出来是 16px，比 DeepSeek 圆一档。写死避免再被 token 改动带偏。 */
+[data-theme="deepseek"] [data-sidebar-row] {
+  border-radius: 12px;
+}
+
+/* 「…」按钮：平时 caption 灰，悬停或菜单打开时给一层圆形浅底。
+   点击前后用同一个色，否则点开菜单的瞬间底色会跳一下。 */
+[data-theme="deepseek"] [data-sidebar="menu-action"] {
+  color: var(--ds-label-caption);
+  transition:
+    background-color 150ms,
+    color 150ms;
+}
+
+[data-theme="deepseek"] [data-sidebar="menu-action"]:hover,
+[data-theme="deepseek"] [data-sidebar="menu-action"][data-state="open"] {
+  background-color: var(--ds-control-hover);
+  color: var(--ds-label-secondary);
+}
+
+/* 在这套结构里「…」是行按钮的兄弟节点，悬停它并不会触发行的 :hover，
+   于是只有圆圈变色、整行背景不动，和 DeepSeek 的观感不一致（那边「…」在行内）。
+   这里用 :has 把整行背景一起点亮，悬停「…」与菜单打开都算。
+   只改背景，不改文字颜色——DeepSeek 的悬停同样只调背景。 */
+[data-theme="deepseek"]
+  [data-sidebar="menu-item"]:has([data-sidebar="menu-action"]:hover)
+  [data-sidebar="menu-button"]:not([data-active="true"]),
+[data-theme="deepseek"]
+  [data-sidebar="menu-item"]:has([data-sidebar="menu-action"][data-state="open"])
+  [data-sidebar="menu-button"]:not([data-active="true"]) {
+  background-color: var(--ds-sidebar-hover);
+}
+
+/* 侧边栏滚动区：始终预留滚动条槽位。
+   列表用 -mr-3 往右多占 12px，让滚动条落在右侧留白里，条目左右留白才相等；
+   但内容不足一屏时没有滚动条，这 12px 会被条目吃掉，右边就顶到边界上。
+   scrollbar-gutter: stable 让槽位常驻，有没有滚动条 clientWidth 都不变。
+   它不属于 scrollbar-width / scrollbar-color 那一组，不会让 Chrome 切回系统原生滚动条。 */
+.scrollbar-on-hover {
+  scrollbar-gutter: stable;
+}
+
+/* react-infinite-scroll-component 给自己那层 div 写了行内 style="overflow:auto"
+   （外面还套一层 __outerdiv），于是形成一个内层滚动容器。吸顶标题的负边距比它宽 12px，
+   内层就自己长出一条横向滚动条——它贴在内容末尾，只有滚到最底部才看得到。
+   滚动本来就走外层（scrollableTarget 指向外层），把内层改成不滚动即可。
+   行内样式只能用 !important 覆盖；用 clip 而不是 hidden，纵向才能真正保持 visible，
+   这样吸顶标题的粘附参照就是外层滚动容器。 */
+.scrollbar-on-hover .infinite-scroll-component {
+  overflow-x: clip !important;
+  overflow-y: visible !important;
+}
+
+/* 侧边栏滚动条平时透明，鼠标移入或滚动时显形
+   （由 InfiniteScrollArea 的 autoHideScrollbar 打 data-scrolling 开关）。
+   thumb 用透明而不是 display:none，槽位才能一直占着，显隐时列表宽度不跳。 */
+.scrollbar-on-hover::-webkit-scrollbar-thumb {
+  background-color: transparent;
+}
+
+.scrollbar-on-hover[data-scrolling="true"]::-webkit-scrollbar-thumb {
+  background-color: rgb(0 0 0 / 0.16);
+}
+
+.dark .scrollbar-on-hover[data-scrolling="true"]::-webkit-scrollbar-thumb {
+  background-color: rgb(255 255 255 / 0.22);
+}
+
+/* 回到底部：32px 白色圆钮，贴输入卡上方，右边缘与正文栏对齐 */
+.ds-scroll-bottom-button {
+  position: absolute;
+  z-index: 20;
+  right: max(16px, calc((100% - var(--ds-chat-column)) / 2 + 44px));
+  bottom: 1rem;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+  background-color: var(--background);
+  color: color-mix(in oklab, var(--foreground) 75%, transparent);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.08);
+}
+
+.ds-scroll-bottom-button:hover {
+  background-color: var(--muted);
+  color: var(--foreground);
+}
+
+/* 桌面端输入区浮在底部，往上抬到输入卡之上 */
+@media (min-width: 48rem) {
+  .ds-scroll-bottom-button {
+    bottom: calc(var(--composer-height, 0px) + 6px);
+  }
+}
+
+/* ---------- 消息定位条 ---------- */
+
+/* 贴正文栏右侧的一条细刻度，滚动静止后淡出，鼠标移上去常显。
+   轮次多时不能无限拉长：限制在可视区一半高度内，超出改为内部滚动，
+   否则刻度会顶出容器、两端的条被裁掉。 */
+.ds-quick-jump-rail {
+  right: clamp(14px, calc((100% - var(--ds-chat-column)) / 2 - 14px), 24px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-height: 50vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  transform: translateY(-50%);
+  opacity: 0;
+  transition: opacity 300ms;
+  /* 刻度自己不需要滚动条，滚轮交给外层消息列表 */
+  scrollbar-width: none;
+}
+
+.ds-quick-jump-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.ds-quick-jump-rail[data-visible="true"],
+.ds-quick-jump-rail:hover {
+  opacity: 1;
+}
+
+.ds-quick-jump-item {
+  display: flex;
+  width: 16px;
+  height: 12px;
+  align-items: center;
+  justify-content: center;
+}
+
+.ds-quick-jump-mark {
+  display: block;
+  height: 2px;
+  width: 10px;
+  border-radius: 9999px;
+  background-color: color-mix(in oklab, var(--foreground) 15%, transparent);
+  transition:
+    background-color 200ms,
+    width 200ms,
+    height 200ms;
+}
+
+.ds-quick-jump-item:hover .ds-quick-jump-mark {
+  background-color: color-mix(in oklab, var(--foreground) 35%, transparent);
+}
+
+.ds-quick-jump-item[data-active="true"] .ds-quick-jump-mark {
+  height: 3px;
+  width: 16px;
+  background-color: var(--primary);
+}
+
+/* 刻度共用一条气泡：所有刻度都 hover 到同一块浮层上，省掉每刻度一个 Radix Tooltip。
+   top / left 由 JS 按被 hover 刻度的实际矩形写进内联样式，这里只管外观。
+   translate(-100%, -50%) 让气泡往左、往上各展开一半，正好以刻度为中心贴在 rail 左侧。
+   width: max-content 是必需的：外层 .ds-quick-jump 是零宽定位框，不能靠收缩自适应。
+   pointer-events: none 让它永远不吃鼠标事件，滑过刻度时不会挡住旁边的刻度。 */
+.ds-quick-jump-bubble {
+  position: absolute;
+  width: max-content;
+  max-width: 16rem;
+  transform: translate(-100%, -50%);
+  padding: 0.375rem 0.75rem;
+  border: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+  border-radius: 10px;
+  background-color: var(--popover);
+  box-shadow: var(--ds-elevation-3);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--popover-foreground);
+  text-align: left;
+  word-break: break-word;
+  pointer-events: none;
+}
+
+/* ---------- 弹出层 ---------- */
+
+/* 确认 / 输入弹窗：24px 圆角小卡片 + 更浅的模糊遮罩 */
+[data-theme="deepseek"] .ds-dialog {
+  border-color: color-mix(in oklab, var(--border) 70%, transparent);
+  border-radius: 1.5rem;
+  box-shadow: var(--ds-elevation-3);
+}
+
+[data-theme="deepseek"] .ds-dialog-button {
+  font-weight: 500;
+  box-shadow: none;
+}
+
+/* 遮罩：36% 黑 + 2px 模糊，比全局的 50% 纯色更轻 */
+[data-theme="deepseek"] .ds-dialog-overlay {
+  background-color: rgb(0 0 0 / 0.36);
+  backdrop-filter: blur(2px);
+}
+
+/* 菜单容器：圆角 12、内边距 4，和 DeepSeek 的菜单一致。
+   宽度交给内容（min-w 由调用方给），不再统一写死，免得短文案的菜单撑得发空。 */
+[data-theme="deepseek"] [data-slot="dropdown-menu-content"],
+[data-theme="deepseek"] [data-slot="dropdown-menu-sub-content"] {
+  border-color: color-mix(in oklab, var(--border) 60%, transparent);
+  border-radius: 0.75rem;
+  padding: 4px;
+  box-shadow: var(--ds-elevation-3);
+}
+
+/* 子菜单（移动 / 分组）里多是「移出文件夹」这类短文案，收窄一点 */
+[data-theme="deepseek"] [data-slot="dropdown-menu-sub-content"] {
+  min-width: 0;
+}
+
+/* 菜单项尺寸对齐 DeepSeek：8px 上下、10px 左右、圆角 8、图标与文字间距 8。
+   尺寸给所有项；配色只给普通项——危险项的红色由 tailwind 的
+   data-[variant=destructive] 工具类负责，这里覆盖会把它盖掉
+   （未分层样式优先于 @layer utilities）。 */
+[data-theme="deepseek"] [data-slot="dropdown-menu-item"],
+[data-theme="deepseek"] [data-slot="dropdown-menu-sub-trigger"] {
+  gap: 0.5rem;
+  border-radius: 8px;
+  padding: 0.5rem 0.625rem;
+}
+
+[data-theme="deepseek"] [data-slot="dropdown-menu-item"]:not([data-variant="destructive"]),
+[data-theme="deepseek"] [data-slot="dropdown-menu-sub-trigger"] {
+  color: var(--foreground);
+}
+
+[data-theme="deepseek"] [data-slot="dropdown-menu-item"]:not([data-variant="destructive"]) svg,
+[data-theme="deepseek"] [data-slot="dropdown-menu-sub-trigger"] svg {
+  color: color-mix(in oklab, var(--foreground) 80%, transparent);
+}
+
+/* ---------- Markdown 排版 ---------- */
+
+/* 正文 16px，标题层级收敛到 24 / 22 / 20 / 16 */
+[data-theme="deepseek"] .markdown {
+  font-size: 1rem;
+}
+
+[data-theme="deepseek"] .markdown h1 {
+  border-bottom: none;
+  padding-bottom: 0;
+  font-size: 24px;
+  line-height: 34px;
+}
+
+[data-theme="deepseek"] .markdown h2 {
+  border-bottom: none;
+  padding-bottom: 0;
+  font-size: 22px;
+  line-height: 32px;
+  font-weight: 700;
+}
+
+[data-theme="deepseek"] .markdown h3 {
+  font-size: 20px;
+  line-height: 30px;
+  font-weight: 700;
+}
+
+[data-theme="deepseek"] .markdown h4 {
+  font-size: 16px;
+  line-height: 28px;
+}
+
+[data-theme="deepseek"] .markdown h5 {
+  font-size: 15px;
+  line-height: 26px;
+}
+
+[data-theme="deepseek"] .markdown h6 {
+  font-size: 14px;
+  line-height: 24px;
+}
+
+/* 用户气泡里的正文用 24px 行高，沿用 28px 的话单行气泡会高出 4px */
+[data-theme="deepseek"] [data-message-bubble="user"] .markdown,
+[data-theme="deepseek"] [data-message-bubble="user"] .markdown p {
+  line-height: 24px;
+}
+
+/* 列表：Streamdown 给每个 li 都加了 py-1（上下各 4px），
+   叠加父级的 mt-2 后相邻条目变成 44px，比 DeepSeek 松一截；
+   这里把行内边距压掉，节奏回到「行高 + 4px」 */
+[data-theme="deepseek"] .markdown ul > li,
+[data-theme="deepseek"] .markdown ol > li {
+  margin-top: 0.25rem;
+  padding-block: 0;
+}
+
+/* 行内代码与代码块：整块只有一个浅底，没有描边和分隔线 */
+[data-theme="deepseek"] .markdown .inline-code {
+  background-color: var(--ds-code-inline-bg);
+}
+
+[data-theme="deepseek"] .markdown .code-block {
+  border: none;
+  background-color: var(--ds-code-block-bg);
+}
+
+[data-theme="deepseek"] .markdown .code-block-header {
+  border-bottom: none;
+  background-color: transparent;
+  padding: 0.375rem;
+}
+
+[data-theme="deepseek"] .markdown .code-block-language {
+  margin-left: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--foreground);
+}
+
+[data-theme="deepseek"] .markdown .code-block-content pre {
+  padding: 1rem;
+  font-size: 13px;
+  line-height: 22px;
+}
+
+/* 代码块与表格的操作按钮共用同一套小按钮外观 */
+[data-theme="deepseek"] .code-block-copy {
+  height: 28px;
+  gap: 3px;
+  border-radius: 8px;
+  padding-inline: 0.625rem;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ds-label-secondary);
+}
+
+/* ---------- 表格 ----------
+   DeepSeek 的表只有横向分隔线：表头底色、外框、行分隔线都由 streamdown 自己的
+   data-streamdown 标记接管。外层容器换成 table-block.tsx（带一个复制按钮），
+   所以这里只处理单元格，不再需要剥它原有的卡片外壳。 */
+[data-theme="deepseek"] [data-streamdown="table-header"] {
+  background-color: transparent;
+}
+
+[data-theme="deepseek"] [data-streamdown="table-body"] {
+  border: none;
+}
+
+[data-theme="deepseek"] [data-streamdown="table-header-cell"] {
+  border: none;
+  border-bottom: 1px solid var(--ds-rule-strong);
+  padding: 0.625rem 1rem;
+  font-size: 15px;
+  line-height: 25px;
+  font-weight: 500;
+  color: var(--foreground);
+  white-space: nowrap;
+}
+
+/* 表格本体由 table-block.tsx 渲染，不带 streamdown 的 data 标记 */
+.ds-table table {
+  margin: 0;
+  border: none;
+  text-align: left;
+}
+
+/* streamdown 的 tbody 带 divide-y，会和单元格自身的下边框叠成双线 */
+.ds-table tbody > tr,
+.ds-table thead > tr {
+  border-width: 0;
+}
+
+[data-theme="deepseek"] [data-streamdown="table-cell"] {
+  border: none;
+  border-bottom: 1px solid var(--border);
+  padding: 0.625rem 1rem;
+  font-size: 15px;
+  line-height: 25px;
+  vertical-align: top;
+}
+
+/* 首尾列去掉外侧内边距，让表格文字与正文左缘对齐 */
+[data-theme="deepseek"] [data-streamdown="table-header-cell"]:first-child,
+[data-theme="deepseek"] [data-streamdown="table-cell"]:first-child {
+  padding-left: 0;
+}
+
+[data-theme="deepseek"] [data-streamdown="table-header-cell"]:last-child,
+[data-theme="deepseek"] [data-streamdown="table-cell"]:last-child {
+  padding-right: 0;
+}
+
+[data-theme="deepseek"] [data-streamdown="table-cell"] code {
+  font-size: 13px;
+}
+
+/* 表格外层的操作行与横向滚动容器（table-block.tsx） */
+.ds-table {
+  margin-block: 1rem;
+}
+
+.ds-table-actions {
+  display: flex;
+  height: 1.75rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.ds-table-scroll {
+  overflow-x: auto;
+}
+
+/* 复制按钮与代码块的小按钮同一套外观；桌面端悬停才显形，触屏常显 */
+.ds-table-copy {
+  display: inline-flex;
+  height: 1.5rem;
+  align-items: center;
+  gap: 3px;
+  border-radius: 8px;
+  padding-inline: 0.5rem;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ds-label-secondary);
+  transition:
+    background-color 150ms,
+    color 150ms;
+}
+
+.ds-table-copy:hover {
+  background-color: var(--muted);
+  color: var(--foreground);
+}
+
+.ds-table-copy:active {
+  background-color: var(--muted);
+}
+
+@media (min-width: 48rem) {
+  .ds-table-copy {
+    opacity: 0;
+  }
+
+  .ds-table:hover .ds-table-copy,
+  .ds-table-copy:focus-visible {
+    opacity: 1;
+  }
+}
