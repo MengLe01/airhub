@@ -17,6 +17,12 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.provider.ProviderQuota
 import me.rerere.ai.provider.ProviderSetting
@@ -36,8 +42,19 @@ private val cache = SimpleCache.builder<String, ProviderQuota>()
     .expireAfterWrite(2, TimeUnit.MINUTES)
     .build()
 
+// 查询失败后短时间内的冷却：避免失败不缓存导致的疯狂重试（每次重组都重打请求）。
+private val failureCache = SimpleCache.builder<String, String>()
+    .expireAfterWrite(20, TimeUnit.SECONDS)
+    .build()
+
+// 正在进行的额度查询，按 cacheKey 去重：同一供应商有新查询时，先取消旧的再发新的，
+// 避免「旧请求还没结束又叠加一个新的」把同 host 的并发名额/连接池拖垮（详见网络问题排查）。
+private val inflightQuotaJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
+private val quotaQueryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
 /**
- * 查询提供商的额度，结果缓存 2 分钟，失败不缓存。返回 null 表示还在查询。
+ * 查询提供商的额度，结果缓存 2 分钟，失败后冷却 20 秒。
+ * 同一供应商的查询会去重：新的查询会取消上一个还没结束的查询。返回 null 表示还在查询。
  *
  * 调用前先用 [supportsQuota] 判断有没有额度可查。
  */
@@ -58,11 +75,32 @@ fun rememberProviderQuota(providerSetting: ProviderSetting): Result<ProviderQuot
             value = Result.success(cached)
             return@produceState
         }
+        // 失败冷却期内不重试，直接显示上次的错误
+        failureCache.getIfPresent(cacheKey)?.let {
+            value = Result.failure(IllegalStateException(it))
+            return@produceState
+        }
         value = null
-        value = runCatching {
-            providerManager.getProviderByType(providerSetting).getQuota(providerSetting)
-                ?: error("Quota is not available")
-        }.onSuccess { cache.put(cacheKey, it) }
+        // 同一供应商：取消上一个还在跑的查询（杀旧），再发新的
+        val previous = inflightQuotaJobs.remove(cacheKey)
+        previous?.cancel()
+        val job = quotaQueryScope.launch {
+            val result = runCatching {
+                providerManager.getProviderByType(providerSetting).getQuota(providerSetting)
+                    ?: error("Quota is not available")
+            }
+            // runCatching 会把协程取消也包成 failure；被「杀旧」取消时不能再写 value、也不能缓存失败
+            result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+            result.onSuccess { cache.put(cacheKey, it) }
+                .onFailure { e -> failureCache.put(cacheKey, e.message ?: "error") }
+            value = result
+        }
+        inflightQuotaJobs[cacheKey] = job
+        try {
+            job.join()
+        } finally {
+            inflightQuotaJobs.remove(cacheKey, job)
+        }
     }
     return quota
 }

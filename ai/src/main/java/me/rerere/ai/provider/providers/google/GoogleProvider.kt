@@ -84,7 +84,12 @@ import kotlin.uuid.Uuid
 
 private const val TAG = "GoogleProvider"
 
-class GoogleProvider(private val client: OkHttpClient, context: Context? = null) : Provider<ProviderSetting.Google> {
+class GoogleProvider(
+    private val client: OkHttpClient,
+    context: Context? = null,
+    // 额度查询专用 client：独立 Dispatcher / 连接池，避免额度查询僵死时拖累聊天请求
+    private val quotaClient: OkHttpClient = client,
+) : Provider<ProviderSetting.Google> {
     private val keyRoulette = if (context != null) KeyRoulette.lru(context) else KeyRoulette.default()
     private val serviceAccountTokenProvider by lazy {
         ServiceAccountTokenProvider(client)
@@ -92,7 +97,7 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
     private val interactionsAPI = InteractionsAPI(client = client, authorize = ::transformRequest)
 
     override suspend fun getQuota(providerSetting: ProviderSetting.Google): ProviderQuota? =
-        client.runQuotaQuery(providerSetting) {
+        quotaClient.runQuotaQuery(providerSetting) {
             keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
         }
 

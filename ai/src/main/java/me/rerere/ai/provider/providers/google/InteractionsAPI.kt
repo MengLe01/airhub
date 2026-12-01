@@ -48,6 +48,7 @@ import me.rerere.ai.ui.toMetadata
 import me.rerere.ai.util.configureReferHeaders
 import me.rerere.ai.util.configureSessionHeaders
 import me.rerere.ai.util.encodeBase64
+import me.rerere.ai.util.forNonStreaming
 import me.rerere.ai.util.json
 import me.rerere.ai.util.logRequestBody
 import me.rerere.ai.util.mergeCustomBody
@@ -105,7 +106,7 @@ internal class InteractionsAPI(
         val request = buildRequest(providerSetting, params, requestBody)
 
         // await() waits for the response headers; reading the body can still block.
-        client.newCall(request).await().use { response ->
+        client.forNonStreaming().newCall(request).await().use { response ->
             if (!response.isSuccessful) {
                 throw Exception("Failed to get response: ${response.code} ${response.body.string()}")
             }

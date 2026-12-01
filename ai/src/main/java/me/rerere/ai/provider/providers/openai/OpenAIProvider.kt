@@ -51,7 +51,9 @@ private const val TAG = "OpenAIProvider"
 
 class OpenAIProvider(
     private val client: OkHttpClient,
-    context: Context? = null
+    context: Context? = null,
+    // 额度查询专用 client：独立 Dispatcher / 连接池，避免额度查询僵死时拖累聊天请求
+    private val quotaClient: OkHttpClient = client,
 ) : Provider<ProviderSetting.OpenAI> {
     private val keyRoulette = if (context != null) KeyRoulette.lru(context) else KeyRoulette.default()
 
@@ -89,7 +91,7 @@ class OpenAIProvider(
         }
 
     override suspend fun getQuota(providerSetting: ProviderSetting.OpenAI): ProviderQuota? =
-        client.runQuotaQuery(providerSetting) {
+        quotaClient.runQuotaQuery(providerSetting) {
             keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
         }
 

@@ -25,6 +25,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import me.rerere.common.android.appTempFolder
+import me.rerere.common.net.NetworkChangeMonitor
 import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.files.ChatDraftStore
@@ -32,10 +33,12 @@ import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.remote.ModelsDevUpdater
 import me.rerere.rikkahub.data.repository.ConversationRepository
+import me.rerere.rikkahub.data.remote.NetDiagnostics
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.data.skills.SkillManager
 import me.rerere.rikkahub.data.sync.BackupManager
 import me.rerere.rikkahub.data.sync.RestoreFailedException
+import me.rerere.rikkahub.di.QUOTA_CLIENT_NAME
 import me.rerere.rikkahub.di.appModule
 import me.rerere.rikkahub.di.dataSourceModule
 import me.rerere.rikkahub.di.repositoryModule
@@ -46,11 +49,13 @@ import me.rerere.rikkahub.utils.CrashHandler
 import me.rerere.rikkahub.utils.DatabaseUtil
 import me.rerere.rikkahub.utils.JsonInstant
 import me.rerere.workspace.WorkspaceManager
+import okhttp3.OkHttpClient
 import org.koin.android.ext.android.get
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
 import org.koin.androidx.workmanager.koin.workManagerFactory
 import org.koin.core.context.startKoin
+import org.koin.core.qualifier.named
 import java.io.File
 
 private const val TAG = "RikkaHubApp"
@@ -121,6 +126,12 @@ class RikkaHubApp : Application() {
         resumeMediaCreations()
         resumeMemoryConsolidation()
 
+        // 回到前台时清掉切后台期间可能产生的半开死连接
+        clearQuotaConnectionsOnForeground()
+
+        // 网络切换时清理 OkHttp 连接池，修复切后台后网络变化导致复用死连接卡住的问题
+        NetworkChangeMonitor.start(this)
+
         // Increment launch count
         incrementLaunchCount()
 
@@ -135,6 +146,35 @@ class RikkaHubApp : Application() {
                 Log.e(TAG, "resumeMediaCreations failed", it)
             }
         }
+    }
+
+    // 回到前台时清空「查余额」专用 OkHttpClient 的连接池，丢掉切后台期间产生的半开死连接。
+    // 只清查余额的连接：它即使僵死也只影响余额显示，不影响聊天。
+    private fun clearQuotaConnectionsOnForeground() {
+        ProcessLifecycleOwner.get().lifecycle.addObserver(
+            LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_STOP -> {
+                        val client = get<OkHttpClient>(named(QUOTA_CLIENT_NAME))
+                        NetDiagnostics.log("Lifecycle", "ON_STOP quota ${NetDiagnostics.snapshot(client)}")
+                    }
+
+                    Lifecycle.Event.ON_START -> {
+                        // 进程被 cached / doze 期间 NetworkCallback 可能没送达，回前台主动复查一次：
+                        // 发现默认网络真的变了就取消上次的 in-flight 请求并清池（见 NetworkChangeMonitor）
+                        runCatching { NetworkChangeMonitor.recheck(this@RikkaHubApp) }
+                            .onFailure { Log.w(TAG, "NetworkChangeMonitor.recheck failed", it) }
+                        val client = get<OkHttpClient>(named(QUOTA_CLIENT_NAME))
+                        NetDiagnostics.log("Lifecycle", "ON_START quota before-evict ${NetDiagnostics.snapshot(client)}")
+                        runCatching { client.connectionPool.evictAll() }
+                            .onFailure { Log.e(TAG, "clearQuotaConnectionsOnForeground failed", it) }
+                        NetDiagnostics.log("Lifecycle", "ON_START quota after-evict ${NetDiagnostics.snapshot(client)}")
+                    }
+
+                    else -> Unit
+                }
+            }
+        )
     }
 
     private fun resumeMemoryConsolidation() {

@@ -14,6 +14,7 @@ import okhttp3.OkHttpClient
  */
 class ProviderManager(
     client: OkHttpClient,
+    quotaClient: OkHttpClient = client,
     context: Context,
     accountCredentials: AccountCredentialProvider,
 ) {
@@ -23,10 +24,11 @@ class ProviderManager(
     init {
         ImageEncodeCache.init(context.cacheDir)
 
-        // 注册默认Provider
-        registerProvider("openai", OpenAIProvider(client, context))
-        registerProvider("google", GoogleProvider(client, context))
-        registerProvider("claude", ClaudeProvider(client, context))
+        // 注册默认Provider。quotaClient 独立于聊天用的 client，只用于额度查询，
+        // 避免额度查询请求僵死时占用聊天请求的 per-host 并发名额和连接池。
+        registerProvider("openai", OpenAIProvider(client, context, quotaClient = quotaClient))
+        registerProvider("google", GoogleProvider(client, context, quotaClient = quotaClient))
+        registerProvider("claude", ClaudeProvider(client, context, quotaClient = quotaClient))
         registerProvider("chatgpt", ChatGPTProvider(client, accountCredentials))
         registerProvider("grok", GrokProvider(client, accountCredentials))
     }

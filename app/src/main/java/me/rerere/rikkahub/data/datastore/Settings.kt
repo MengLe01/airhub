@@ -102,6 +102,16 @@ data class NetworkSetting(
     val proxyUsername: String = "",
     val proxyPassword: String = "",
     val enableAutoRetry: Boolean = true,
+    // 是否只使用 IPv4 地址（默认开启）：AI 请求的 DNS 解析会过滤掉 IPv6，只用 IPv4。
+    //
+    // 背景：部分网络会下发 IPv6 地址和默认路由，但 IPv6 实际不通（黑洞），而 OkHttp 5.x 的
+    // fastFallback（Happy Eyeballs）默认开启，RouteSelector 会用 interleave(ipv6, ipv4) 把
+    // IPv6 强制排在前面，自定义 Dns 的排序结果会被覆盖。所以「把 IPv4 排前面」这种排序干预
+    // 是无效的，真正生效的只有过滤（见 PreferenceDns）。
+    //
+    // 关闭 = 交给系统与 Happy Eyeballs 决定（双栈网络的正确选择）；
+    // 开启 = 始终只用 IPv4，代价是 IPv6-only / NAT64 网络会连不上（过滤后没有 IPv4 时会退回原结果）。
+    val alwaysIpv4: Boolean = true,
 )
 
 @Serializable

@@ -12,6 +12,7 @@ import me.rerere.ai.core.TokenUsage
 import me.rerere.ai.provider.stream.DecodeResult
 import me.rerere.ai.provider.stream.SseEvent
 import me.rerere.ai.provider.stream.StreamChunkDecoder
+import me.rerere.ai.provider.stream.truncatedStream
 import me.rerere.ai.ui.GoogleThoughtMetadata
 import me.rerere.ai.ui.ServerToolMetadata
 import me.rerere.ai.ui.ServerToolProtocol
@@ -34,6 +35,9 @@ internal class GoogleStreamDecoder(
     private var finished = false
     private var toolSequence = 0
 
+    /** 是否已经收到过任何流事件（判断「截断」时用来区分「空流」和「说一半断了」） */
+    private var receivedAnyChunk = false
+
     override fun accept(event: SseEvent): DecodeResult {
         if (finished) return DecodeResult(completed = true)
         if (event.data == "[DONE]") return DecodeResult(finish(), completed = true)
@@ -51,10 +55,27 @@ internal class GoogleStreamDecoder(
             val message = parseMessage(content, candidate["groundingMetadata"] as? JsonObject)
             addAll(streamState.append(message, responseId))
         }
+        if (chunks.isNotEmpty()) receivedAnyChunk = true
         return DecodeResult(chunks)
     }
 
-    override fun onClosed(): List<StreamChunk> = finish()
+    override fun onClosed(): List<StreamChunk> = finishClosed()
+
+    /**
+     * SSE 关闭时收尾。
+     *
+     * Gemini 正常结束会带 `finishReason`（或直接给 `[DONE]`，那条路径会先走 [accept]）。
+     * 两者都没有却已经产出过内容，说明连接被中途掐断，内容不完整，
+     * 抛出去让上层重试或报错。
+     */
+    private fun finishClosed(): List<StreamChunk> {
+        if (finished) return emptyList()
+        if (receivedAnyChunk && finishReason == null) {
+            finished = true
+            throw truncatedStream("Gemini")
+        }
+        return finish()
+    }
 
     private fun finish(): List<StreamChunk> {
         if (finished) return emptyList()

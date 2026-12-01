@@ -124,7 +124,14 @@ internal class RealEventSource(
             if (canceled) {
                 listener.onFailure(this, IOException("canceled"), response)
             } else {
-                listener.onClosed(this)
+                // onClosed 也可能抛异常（例如 decoder 在收尾时判定「流被中途截断」）。
+                // 这里必须接住并转成 onFailure：onClosed 在下面这个 try/catch 之外调用，
+                // 让异常直接逃逸会落到 OkHttp 的回调线程上，调用方的 Flow 永远不会被关闭。
+                try {
+                    listener.onClosed(this)
+                } catch (e: Exception) {
+                    listener.onFailure(this, e, response)
+                }
             }
         }
     }

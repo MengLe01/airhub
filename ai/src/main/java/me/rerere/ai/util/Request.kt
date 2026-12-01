@@ -15,6 +15,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
 import okhttp3.internal.http.RealResponseBody
+import java.util.concurrent.TimeUnit
 
 fun List<CustomHeader>.toHeaders(): Headers {
     return Headers.Builder().apply {
@@ -70,6 +71,21 @@ internal suspend fun OkHttpClient.fetchBody(request: Request): String = withCont
         body
     }
 }
+
+/**
+ * 非流式请求专用的 client：读超时放宽到 10 分钟。
+ *
+ * 共享的聊天 client 把 readTimeout 设成 180s，是为了让「切后台 / 换网络后静默死掉的连接」在
+ * 有界时间内失败，而不是一直转圈 —— 对流式请求这没问题，因为只要服务端持续吐字，两次读的间隔
+ * 就远小于 180s。但非流式请求（关掉流式输出、后台整理记忆等）要等服务端把整段内容生成完才回包，
+ * 整个生成时长都算进「等首字节」，长思考模型很容易超过 180s，那就会被误杀。
+ *
+ * 用 [OkHttpClient.newBuilder] 派生，连接池与线程池仍与共享 client 共用，不会多一套资源。
+ */
+internal fun OkHttpClient.forNonStreaming(): OkHttpClient =
+    newBuilder().readTimeout(NON_STREAMING_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
+
+private const val NON_STREAMING_READ_TIMEOUT_SECONDS = 600L
 
 fun ResponseBody.stringSafe(): String? {
     return when (this) {

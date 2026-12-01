@@ -9,6 +9,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.util.KeyRoulette
+import me.rerere.common.net.NetworkChangeMonitor
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
@@ -88,6 +89,9 @@ interface SearchService<T : SearchServiceOptions> {
 
         fun init(client: OkHttpClient, context: Context? = null) {
             httpClient = client
+            // 上面那个 Builder 只是「没人调用 init 时」的默认值；实际由 DataSourceModule 传入共享 client。
+            // 登记到网络变化监听，网络切换时取消 stale 请求并清理连接池
+            NetworkChangeMonitor.register(client)
             keyRoulette = if (context != null) KeyRoulette.lru(context) else KeyRoulette.default()
         }
 
