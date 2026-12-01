@@ -27,10 +27,29 @@ import {
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state"
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
-const SIDEBAR_WIDTH = "16rem"
-const SIDEBAR_WIDTH_MOBILE = "18rem"
+const SIDEBAR_WIDTH = "261px"
+const SIDEBAR_WIDTH_MOBILE = "300px"
 const SIDEBAR_WIDTH_ICON = "3rem"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
+
+/**
+ * 读取上次的侧栏开合状态。
+ *
+ * setOpen 会把状态写进 cookie，这里负责把它读回来，刷新后才会保持。
+ * cookie 里只有 "true" / "false" 两个值；读不到（首次访问、被清掉）时
+ * 退回 defaultOpen，保持「首次进来默认展开」的行为。
+ */
+function readSidebarStateCookie(fallback: boolean): boolean {
+  if (typeof document === "undefined") return fallback
+
+  const match = document.cookie
+    .split("; ")
+    .find((row) => row.startsWith(`${SIDEBAR_COOKIE_NAME}=`))
+  if (!match) return fallback
+
+  const value = match.slice(SIDEBAR_COOKIE_NAME.length + 1)
+  return value === "true"
+}
 
 type SidebarContextProps = {
   state: "expanded" | "collapsed"
@@ -71,7 +90,9 @@ function SidebarProvider({
 
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
-  const [_open, _setOpen] = React.useState(defaultOpen)
+  // 首次挂载时读回上次的开合状态：setOpen 会把结果写进 cookie，
+  // 如果这里不读，每次刷新都会回到 defaultOpen，等于记住状态却不用。
+  const [_open, _setOpen] = React.useState(() => readSidebarStateCookie(defaultOpen))
   const open = openProp ?? _open
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
