@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -33,7 +34,13 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
-/** Shared archive format and restore lifecycle for local, WebDAV and S3 backups. */
+/**
+ * Shared archive format and restore lifecycle for local, WebDAV and S3 backups.
+ *
+ * AirHub 导出的备份也要能被上游 RikkaHub 恢复，所以导出时会先把上游不认识的 TTS provider
+ * 摘到额外的顶层字段里（上游对未知顶层字段是忽略的），恢复时再合并回来；
+ * 原因与实现见 [BackupPortability]。
+ */
 class BackupManager(
     private val context: Context,
     private val database: AppDatabase,
@@ -50,7 +57,12 @@ class BackupManager(
             val settings = settingsStore.awaitLoaded()
             ZipOutputStream(FileOutputStream(archive)).use { zip ->
                 zip.putNextEntry(ZipEntry("settings.json"))
-                val settingsJson = json.encodeSettings(settings, settingsStore.launchCountFlow.first())
+                // 真正交给上游读取的备份要摘掉上游不认识的 TTS provider，否则上游解码整份失败
+                val settingsJson = json.encodeSettings(
+                    settings = settings,
+                    launchCount = settingsStore.launchCountFlow.first(),
+                    stripForUpstream = true,
+                )
                 zip.write(settingsJson.toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
                 if (includeDatabase) {
@@ -145,13 +157,37 @@ class BackupManager(
 
                     val settingsFile = File(staging, "settings.json")
                     if (settingsFile.exists()) {
+                        // AirHub 独有字段（airhubTtsProviders / airhubSelectedTtsProviderId）只在 migrate 之后读：
+                        // SettingsJsonMigrator 把整个顶层对象读成 map 再写回，未知的顶层字段会原样保留，
+                        // 所以 migrate 前后都能读到；这里仍从 migrate 之后的文本读，与解码用的是同一份内容。
                         val migrated = SettingsJsonMigrator.migrate(settingsFile.readText())
-                        val settings = json.decodeFromString<Settings>(migrated)
+
+                        // 安全网：丢掉当前代码解不出来的 TTS provider（比如用旧版 AirHub 恢复新版的备份），
+                        // 否则一条未知子类型会让整份设置解码失败
+                        val (readableSettings, dropped) = filterDecodableTtsProviders(
+                            settingsJson = json.parseToJsonElement(migrated).jsonObject,
+                            json = json,
+                        )
+                        if (dropped > 0) {
+                            Log.w(TAG, "Restore: dropping $dropped TTS provider(s) unknown to this build")
+                        }
+
+                        // 把导出时摘出来的 AirHub 独有 provider 合并回去，得到最终设置
+                        val settings = restoreAirhubTtsProviders(
+                            settingsJson = readableSettings,
+                            settings = json.decodeFromJsonElement<Settings>(readableSettings),
+                            json = json,
+                        )
                         require(!settings.init) { "Backup contains uninitialized settings" }
                         // Persist the migrated value once, including generated IDs, for restart/retry consistency.
+                        // 这里写回去的是 AirHub 自己要读的规范化设置，不能 strip：否则刚合并回来的 Breeze 又被摘出去
                         PendingRestore.writeDurably(
                             settingsFile,
-                            json.encodeSettings(settings, json.launchCountOf(migrated))
+                            json.encodeSettings(
+                                settings = settings,
+                                launchCount = json.launchCountOf(migrated),
+                                stripForUpstream = false,
+                            )
                         )
                     }
                     currentCoroutineContext().ensureActive()
@@ -210,9 +246,13 @@ class BackupManager(
         // 启动次数不在 Settings 里，备份文件里仍放在 settings.json 的这个字段，和旧备份保持一致
         private const val LAUNCH_COUNT_KEY = "launchCount"
 
-        private fun Json.encodeSettings(settings: Settings, launchCount: Int): String {
+        private fun Json.encodeSettings(settings: Settings, launchCount: Int, stripForUpstream: Boolean): String {
             val fields = encodeToJsonElement(settings).jsonObject + (LAUNCH_COUNT_KEY to JsonPrimitive(launchCount))
-            return encodeToString(JsonObject(fields))
+            val settingsObject = JsonObject(fields)
+            // 只有真正要交给（可能的上游 RikkaHub）读取的备份归档才 strip；
+            // 恢复流程里写回规范化 settings 的那次必须保持原样，否则会把刚合并回来的 AirHub 独有 provider 又摘出去
+            val portable = if (stripForUpstream) stripNonUpstreamTtsProviders(settingsObject) else settingsObject
+            return encodeToString(portable)
         }
 
         // 更早的备份没有这个字段，按 0 恢复，和它还在 Settings 里时的默认值一致
