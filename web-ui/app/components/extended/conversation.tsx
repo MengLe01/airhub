@@ -13,8 +13,11 @@ export type ConversationProps = ComponentProps<typeof StickToBottom>;
 export const Conversation = ({ className, ...props }: ConversationProps) => (
   <StickToBottom
     className={cn("relative flex-1 overflow-y-hidden", className)}
+    // 首次挂载与内容变化都直接落到底部，不做平滑滚动。
+    // 进入已有对话时消息是异步到达的，内容会从空一下子变成整屏，
+    // resize="smooth" 会把这次跳变当成一次滚动动画，进来先看到一段下滑。
     initial="instant"
-    resize="smooth"
+    resize="instant"
     role="log"
     {...props}
   />
@@ -73,11 +76,11 @@ export const ConversationScrollButton = ({
 
   return (
     !isAtBottom && (
+      // 贴在输入卡上方，右边缘与输入卡对齐（不是水平居中）。
+      // 桌面端输入框绝对定位盖在聊天区底部，要按 --composer-height 往上抬，
+      // 否则按钮会被输入卡压住；移动端输入框在文档流里，仍然是 bottom-4。
       <Button
-        className={cn(
-          "absolute bottom-4 left-[50%] translate-x-[-50%] rounded-full dark:bg-background dark:hover:bg-muted",
-          className,
-        )}
+        className={cn("ds-scroll-bottom-button", className)}
         onClick={handleScrollToBottom}
         size="icon"
         type="button"

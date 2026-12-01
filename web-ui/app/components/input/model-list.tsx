@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { Check, ChevronDown, Heart, LoaderCircle, Search } from "lucide-react";
+import { Check, Heart, LoaderCircle, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { useCurrentAssistant } from "~/hooks/use-current-assistant";
@@ -11,12 +11,7 @@ import api from "~/services/api";
 import type { ConversationDto, ProviderModel } from "~/types";
 import { AIIcon } from "~/components/ui/ai-icon";
 import { Button } from "~/components/ui/button";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-} from "~/components/ui/popover";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "~/components/ui/popover";
 import { Input } from "~/components/ui/input";
 import { ScrollArea } from "~/components/ui/scroll-area";
 
@@ -34,6 +29,14 @@ interface ModelSection {
 }
 
 const FAVORITE_SECTION_ID = "__favorites__";
+
+/**
+ * 模型选择器里能出现的模型：聊天模型，且没在 App 里被隐藏。
+ * 隐藏只影响选择器，模型本身仍然可用（例如会话里已经选过它）。
+ */
+function isSelectableModel(model: ProviderModel | undefined): model is ProviderModel {
+  return model?.type === "CHAT" && model.isHidden !== true;
+}
 
 function normalizeKeyword(value: string) {
   return value.trim().toLowerCase();
@@ -58,7 +61,6 @@ function ModelOptionRow({
   onSelect,
   onToggleFavorite,
 }: ModelOptionRowProps) {
-
   return (
     <div
       role="button"
@@ -96,7 +98,6 @@ function ModelOptionRow({
         <div className="text-muted-foreground truncate text-[11px] leading-tight">
           {model.modelId}
         </div>
-
       </div>
 
       {updating ? (
@@ -138,17 +139,6 @@ export function ModelList({
   const favoriteModelIds = settings?.favoriteModels ?? [];
   const favoriteModelIdSet = React.useMemo(() => new Set(favoriteModelIds), [favoriteModelIds]);
 
-  const allModels = React.useMemo(() => {
-    if (!settings) {
-      return [];
-    }
-
-    return settings.providers
-      .filter((provider) => provider.enabled)
-      .flatMap((provider) => provider.models)
-      .filter((model) => model.type === "CHAT");
-  }, [settings]);
-
   const sections = React.useMemo<ModelSection[]>(() => {
     if (!settings) {
       return [];
@@ -160,7 +150,7 @@ export function ModelList({
       .filter((provider) => provider.enabled)
       .map((provider) => {
         const models = provider.models.filter((model) => {
-          if (model.type !== "CHAT") {
+          if (!isSelectableModel(model)) {
             return false;
           }
 
@@ -189,7 +179,10 @@ export function ModelList({
 
     return sections.find((section) => section.providerId === selectedProviderId) ?? sections[0];
   }, [sections, selectedProviderId]);
-  const filteredModels = React.useMemo(() => sections.flatMap((section) => section.models), [sections]);
+  const filteredModels = React.useMemo(
+    () => sections.flatMap((section) => section.models),
+    [sections],
+  );
 
   const favoriteModels = React.useMemo(() => {
     return favoriteModelIds
@@ -197,11 +190,17 @@ export function ModelList({
       .filter((model): model is ProviderModel => model !== undefined);
   }, [favoriteModelIds, filteredModels]);
   const isFavoriteSectionSelected = selectedProviderId === FAVORITE_SECTION_ID;
-  const displayedModels = isFavoriteSectionSelected ? favoriteModels : (selectedSection?.models ?? []);
+  const displayedModels = isFavoriteSectionSelected
+    ? favoriteModels
+    : (selectedSection?.models ?? []);
 
+  // 当前模型可能已被隐藏，标签仍要显示它的名字，所以这里查全部聊天模型
   const currentModel = React.useMemo(
-    () => allModels.find((model) => model.id === currentModelId) ?? null,
-    [allModels, currentModelId],
+    () =>
+      settings?.providers
+        .flatMap((provider) => provider.models)
+        .find((model) => model.id === currentModelId && model.type === "CHAT") ?? null,
+    [currentModelId, settings],
   );
 
   const currentModelLabel = currentModel
@@ -229,13 +228,21 @@ export function ModelList({
       return;
     }
 
-    if (selectedProviderId && sections.some((section) => section.providerId === selectedProviderId)) {
+    if (
+      selectedProviderId &&
+      sections.some((section) => section.providerId === selectedProviderId)
+    ) {
       return;
     }
 
     const currentModelSection =
-      currentModelId == null ? null : sections.find((section) => section.models.some((model) => model.id === currentModelId));
-    setSelectedProviderId(currentModelSection?.providerId ?? (favoriteModels.length > 0 ? FAVORITE_SECTION_ID : sections[0]?.providerId ?? null));
+      currentModelId == null
+        ? null
+        : sections.find((section) => section.models.some((model) => model.id === currentModelId));
+    setSelectedProviderId(
+      currentModelSection?.providerId ??
+        (favoriteModels.length > 0 ? FAVORITE_SECTION_ID : (sections[0]?.providerId ?? null)),
+    );
   }, [currentModelId, favoriteModels.length, open, sections, selectedProviderId]);
 
   React.useEffect(() => {
@@ -275,9 +282,7 @@ export function ModelList({
         setOpen(false);
       } catch (changeError) {
         const message =
-          changeError instanceof Error
-            ? changeError.message
-            : t("model_list.switch_model_failed");
+          changeError instanceof Error ? changeError.message : t("model_list.switch_model_failed");
         setError(message);
       } finally {
         setUpdatingModelId(null);
@@ -334,10 +339,7 @@ export function ModelList({
           type="button"
           variant="ghost"
           size="sm"
-          className={cn(
-            "h-8 min-w-0 justify-start gap-1.5 rounded-full px-2 font-normal text-foreground",
-            className,
-          )}
+          className={cn("ds-pill min-w-0 justify-start", className)}
           disabled={disabled || !currentAssistant}
         >
           <AIIcon
@@ -346,29 +348,22 @@ export function ModelList({
             className="bg-transparent"
             imageClassName="h-full w-full"
           />
-          <span className="min-w-0 flex-1 truncate text-left">
-            {currentModelLabel}
-          </span>
-          <ChevronDown className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate text-left">{currentModelLabel}</span>
         </Button>
       </PopoverTrigger>
 
-      <PopoverContent side="top" align="end" sideOffset={8} className="w-[min(92vw,20rem)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto space-y-3 p-4">
+      <PopoverContent
+        side="top"
+        align="end"
+        sideOffset={8}
+        className="w-[min(92vw,20rem)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto space-y-3 p-4"
+      >
         <PopoverTitle className="text-sm">{t("model_list.title")}</PopoverTitle>
 
+        {/* 顺序按「搜索在最后、供应商在模型之后」排：
+            供应商数量与每家模型数都不固定，把模型区高度固定住，
+            切换供应商时浮窗不会一会高一会低。 */}
         <div className="space-y-3">
-          <div className="relative">
-            <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
-            <Input
-              value={searchKeywords}
-              onChange={(event) => {
-                setSearchKeywords(event.target.value);
-              }}
-              placeholder={t("model_list.search_placeholder")}
-              className="h-8 pl-7 text-xs"
-            />
-          </div>
-
           {error ? (
             <div className="rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
               {error}
@@ -382,7 +377,26 @@ export function ModelList({
               </div>
             ) : (
               <div className="flex min-h-0 flex-col gap-2">
-                <ScrollArea className="max-h-20 w-full **:data-[slot=scroll-area-viewport]:max-h-20">
+                {/* 模型区固定高度：条目少时留白，多时内部滚动，浮窗整体高度不变 */}
+                <ScrollArea className="h-56 **:data-[slot=scroll-area-viewport]:h-56">
+                  <div className="space-y-0.5">
+                    {displayedModels.map((model) => (
+                      <ModelOptionRow
+                        key={model.id}
+                        model={model}
+                        selected={model.id === currentModelId}
+                        updating={model.id === updatingModelId}
+                        favorite={favoriteModelIdSet.has(model.id)}
+                        disabled={disabled || updatingModelId !== null}
+                        onSelect={handleSelectModel}
+                        onToggleFavorite={handleToggleFavorite}
+                      />
+                    ))}
+                  </div>
+                </ScrollArea>
+
+                {/* 供应商区：横向滚动，条目数变化不会改变浮窗高度 */}
+                <ScrollArea className="w-full **:data-[slot=scroll-area-viewport]:max-h-20">
                   <div className="flex flex-wrap items-center gap-1.5 pb-1">
                     {favoriteModels.length > 0 && (
                       <button
@@ -395,7 +409,9 @@ export function ModelList({
                           setSelectedProviderId(FAVORITE_SECTION_ID);
                         }}
                       >
-                        <Heart className={cn("size-3", isFavoriteSectionSelected && "fill-current")} />
+                        <Heart
+                          className={cn("size-3", isFavoriteSectionSelected && "fill-current")}
+                        />
                         <span>{t("model_list.favorites")}</span>
                       </button>
                     )}
@@ -427,22 +443,18 @@ export function ModelList({
                   </div>
                 </ScrollArea>
 
-                <ScrollArea className="h-auto max-h-64 **:data-[slot=scroll-area-viewport]:max-h-64">
-                  <div className="space-y-0.5">
-                    {displayedModels.map((model) => (
-                      <ModelOptionRow
-                        key={model.id}
-                        model={model}
-                        selected={model.id === currentModelId}
-                        updating={model.id === updatingModelId}
-                        favorite={favoriteModelIdSet.has(model.id)}
-                        disabled={disabled || updatingModelId !== null}
-                        onSelect={handleSelectModel}
-                        onToggleFavorite={handleToggleFavorite}
-                      />
-                    ))}
-                  </div>
-                </ScrollArea>
+                {/* 搜索放在最后，离模型列表最近的那块固定不动 */}
+                <div className="relative">
+                  <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
+                  <Input
+                    value={searchKeywords}
+                    onChange={(event) => {
+                      setSearchKeywords(event.target.value);
+                    }}
+                    placeholder={t("model_list.search_placeholder")}
+                    className="h-8 pl-7 text-xs"
+                  />
+                </div>
               </div>
             )}
           </div>
