@@ -77,48 +77,54 @@ internal fun CacheDetailSheet(
         },
         sheetState = sheetState,
     ) {
+        // 高度分两层：外层固定成屏幕高度的八成（和供应商弹窗一致），内层再滚动。
+        // 两层不能合并成一个节点：verticalScroll 会接管测量并把内容约束放宽到无限高，
+        // 定高约束就传不下去，面板高度会退回由内容决定。
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                // 和供应商弹窗一样限制成屏幕高度的 8 成，长文本在里面滚动，
-                // 避免内容太长时面板一直顶到屏幕顶端
-                .fillMaxHeight(0.8f)
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .fillMaxHeight(0.8f),
         ) {
-            Text(
-                text = stringResource(
-                    when (kind) {
-                        CacheKind.OCR -> R.string.setting_files_page_detail_ocr_title
-                        CacheKind.TTS -> R.string.setting_files_page_detail_tts_title
-                    }
-                ),
-                style = MaterialTheme.typography.titleLarge,
-            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    text = stringResource(
+                        when (kind) {
+                            CacheKind.OCR -> R.string.setting_files_page_detail_ocr_title
+                            CacheKind.TTS -> R.string.setting_files_page_detail_tts_title
+                        }
+                    ),
+                    style = MaterialTheme.typography.titleLarge,
+                )
 
-            when (kind) {
-                CacheKind.OCR -> OcrPreview(imageFile)
-                CacheKind.TTS -> TtsPlayerBlock(
-                    audioKey = audioKey,
-                    audioFile = audioFile,
-                    audioPlayer = audioPlayer,
+                when (kind) {
+                    CacheKind.OCR -> OcrPreview(imageFile)
+                    CacheKind.TTS -> TtsPlayerBlock(
+                        audioKey = audioKey,
+                        audioFile = audioFile,
+                        audioPlayer = audioPlayer,
+                    )
+                }
+
+                Text(
+                    text = sizeBytes.fileSizeToString(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-
-            Text(
-                text = sizeBytes.fileSizeToString(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
     }
 }
