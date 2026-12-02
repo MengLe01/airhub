@@ -4,11 +4,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -80,48 +81,52 @@ internal fun CacheDetailSheet(
         },
         sheetState = sheetState,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                // 和供应商弹窗一样限制成屏幕高度的 8 成，长文本在里面滚动，
-                // 避免内容太长时面板一直顶到屏幕顶端
-                .fillMaxHeight(0.8f)
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Text(
-                text = stringResource(
-                    when (kind) {
-                        CacheKind.OCR -> R.string.setting_files_page_detail_ocr_title
-                        CacheKind.TTS -> R.string.setting_files_page_detail_tts_title
-                    }
-                ),
-                style = MaterialTheme.typography.titleLarge,
-            )
+        BoxWithConstraints {
+            // 只限最大高度，下限交给内容：不用 fillMaxHeight，它会把面板**固定**成这个比例，
+            // 内容短的时候下面留一大片空白。heightIn 才是「内容少就按内容高、内容多才撑到上限再滚动」。
+            // 上限取九成，和「拉取模型」那个面板（SettingProviderDetailPage 里的 fillMaxHeight(0.9f)）一致。
+            val maxSheetHeight = maxHeight * 0.9f
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxSheetHeight)
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    text = stringResource(
+                        when (kind) {
+                            CacheKind.OCR -> R.string.setting_files_page_detail_ocr_title
+                            CacheKind.TTS -> R.string.setting_files_page_detail_tts_title
+                        }
+                    ),
+                    style = MaterialTheme.typography.titleLarge,
+                )
 
-            when (kind) {
-                CacheKind.OCR -> OcrPreview(imageFile)
-                CacheKind.TTS -> TtsPlayerBlock(
-                    audioKey = audioKey,
-                    audioFile = audioFile,
-                    audioPlayer = audioPlayer,
+                when (kind) {
+                    CacheKind.OCR -> OcrPreview(imageFile)
+                    CacheKind.TTS -> TtsPlayerBlock(
+                        audioKey = audioKey,
+                        audioFile = audioFile,
+                        audioPlayer = audioPlayer,
+                    )
+                }
+
+                Text(
+                    text = sizeBytes.fileSizeToString(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-
-            Text(
-                text = sizeBytes.fileSizeToString(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
     }
 }
