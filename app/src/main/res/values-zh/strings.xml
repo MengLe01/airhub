@@ -734,6 +734,7 @@
   <string name="setting_files_page_clean_failed_toast">部分文件清理失败</string>
   <string name="setting_files_page_clean_older_than_days">%1$d 天前</string>
   <string name="setting_files_page_clean_range_description">选择要永久删除的文件。此操作无法撤销。</string>
+  <string name="setting_files_page_clean_cache_description">将清空这个分区的全部缓存。缓存会自动重建，不影响对话内容。</string>
   <string name="setting_files_page_clean_title">清理文件？</string>
   <string name="setting_files_page_cleaned_toast">文件已清理</string>
   <string name="setting_files_page_delete_action">删除</string>
@@ -742,6 +743,13 @@
   <string name="setting_files_page_delete_file_title">删除文件</string>
   <string name="setting_files_page_deleted_toast">已删除</string>
   <string name="setting_files_page_folder_upload">上传</string>
+  <string name="setting_files_page_folder_ocr">OCR 缓存</string>
+  <string name="setting_files_page_folder_tts">TTS 缓存</string>
+  <string name="setting_files_page_no_ocr_cache">无 OCR 缓存</string>
+  <string name="setting_files_page_no_tts_cache">无 TTS 缓存</string>
+  <string name="setting_files_page_delete_cache_title">删除缓存</string>
+  <string name="setting_files_page_detail_ocr_title">OCR 详情</string>
+  <string name="setting_files_page_detail_tts_title">语音详情</string>
   <string name="setting_files_page_no_files">无文件</string>
   <string name="setting_files_page_title">文件管理</string>
   <string name="setting_mcp_page_add_header">添加请求头</string>
