@@ -4,138 +4,200 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import me.rerere.common.cache.FileLruCache
 import me.rerere.tts.model.AudioFormat
 import me.rerere.tts.model.TTSResponse
+import java.io.ByteArrayOutputStream
 import java.io.File
-import java.nio.ByteBuffer
 import java.security.MessageDigest
 
 private const val TAG = "TtsDiskCache"
 
-/** 缓存文件的魔数：前 4 字节固定是 "TTSD"，用来确认这不是别的什么文件。 */
-private val MAGIC = byteArrayOf('T'.code.toByte(), 'T'.code.toByte(), 'S'.code.toByte(), 'D'.code.toByte())
-
-/** 文件头长度：4 字节魔数 + 1 字节 format ordinal + 4 字节 sampleRate（0 表示 null）。 */
-private const val HEADER_SIZE = 4 + 1 + 4
-
 /** 磁盘缓存总大小上限。 */
 private const val MAX_CACHE_BYTES = 128L * 1024 * 1024
 
-/** 尚未 rename 生效的临时文件后缀，淘汰时要跳过。 */
+/** 条目数上限，防止大量小条目拖慢目录遍历。 */
+private const val MAX_CACHE_ENTRIES = 512
+
+/** 尚未 rename 生效的临时文件后缀。 */
 private const val TEMP_SUFFIX = ".tmp"
 
 private const val HEX_DIGITS = "0123456789abcdef"
 
+/** 元数据文件名后缀；音频文件用真实格式后缀，见 [audioExtension]。 */
+private const val META_SUFFIX = ".json"
+
 /**
  * 合成音频的磁盘缓存（`context.cacheDir/tts/`）。
  *
- * 一个条目一个文件，文件名是内容键的 SHA-256 十六进制串（[cacheKeyFor]），
- * 内容是自己拼的轻量容器：`4 字节魔数 + 1 字节 format ordinal + 4 字节 sampleRate + 原始音频字节`。
- * 没有用序列化框架，是为了读的时候不需要分配多余对象、也不怕版本升级读不出来。
+ * 一条缓存由**两个文件**组成，同基名：
+ * - `<key>.mp3` / `<key>.wav` / `<key>.ogg` / `<key>.aac` / `<key>.opus` —— 纯音频，
+ *   后缀是真实格式，导出去任何播放器都能直接打开；
+ * - `<key>.json` —— 分片文本、供应商指纹、格式、时长等元数据。
  *
- * 写入先落到 `xxx.tmp` 再 `renameTo` 原子生效：进程被杀时最坏只会留下一个临时文件，
- * 不会出现「一半新一半旧」的坏条目。
+ * 拆成两个文件是为了让音频保持「纯音频」形态（可试听、可导出、可分享），
+ * 元数据留在旁边供管理页显示「这段音频对应的文字」。
+ *
+ * PCM 会在写入前补上 WAV 头：裸 PCM 没有文件头，离开本程序就无法播放。
+ * 补头只是加 44 字节，不重新编码。
+ *
+ * 必须两个文件都在才算一条有效缓存；只有其中一个的属于「写到一半进程被杀」的残留，
+ * 由 [removeOrphans] 清掉。
  */
 class TtsDiskCache(context: Context) {
     private val directory = File(context.applicationContext.cacheDir, "tts")
 
-    /** 读一条缓存；不存在、损坏或不是合法键都返回 null。命中时刷新 mtime 做近似 LRU。 */
+    private val lru = FileLruCache(
+        directory = directory,
+        maxBytes = MAX_CACHE_BYTES,
+        maxEntries = MAX_CACHE_ENTRIES,
+    )
+
+    /** 读一条缓存；音频或元数据缺失、损坏都返回 null。命中时刷新最近使用时间。 */
     suspend fun get(key: String): TTSResponse? = withContext(Dispatchers.IO) {
         if (!isValidKey(key)) return@withContext null
-        val file = File(directory, key)
-        if (!file.isFile) return@withContext null
+        val meta = readMeta(key) ?: return@withContext null
+        val audio = File(directory, key + audioExtension(meta.format))
+        if (!audio.isFile) return@withContext null
 
-        val response = runCatching { readEntry(file) }.getOrNull()
-        if (response == null) {
-            // 读到半截/损坏的文件不能留，否则每次都会读到同一份坏数据
-            Log.w(TAG, "drop corrupted cache entry: $key")
-            file.delete()
+        val bytes = runCatching { audio.readBytes() }.getOrNull()
+        if (bytes == null || bytes.isEmpty()) {
+            Log.w(TAG, "drop unreadable cache entry: $key")
+            remove(key)
             return@withContext null
         }
-        // 用修改时间近似 LRU：命中的条目踢到队尾，淘汰时最后才轮到它
-        file.setLastModified(System.currentTimeMillis())
-        response
+        // 音频和元数据都命中才算真的用过，两个文件一起刷新
+        lru.touch(audio)
+        lru.touch(File(directory, key + META_SUFFIX))
+        TTSResponse(
+            audioData = bytes,
+            format = meta.format,
+            sampleRate = meta.sampleRate,
+            duration = meta.durationSeconds,
+        )
     }
 
-    /** 写一条缓存；写失败就放弃这次缓存，不影响调用方。写完后顺手做一轮淘汰。 */
-    suspend fun put(key: String, response: TTSResponse) {
+    /** 写一条缓存；写失败就放弃这次缓存，不影响调用方。写完后顺手做淘汰。 */
+    suspend fun put(key: String, text: String, response: TTSResponse) {
         withContext(Dispatchers.IO) {
             if (!isValidKey(key)) return@withContext
+            val stored = if (response.format == AudioFormat.PCM) {
+                // 裸 PCM 没有头部，落盘后除了本程序没人能播；补一个 WAV 头
+                response.copy(
+                    audioData = PcmWave.pcmToWav(response.audioData, response.sampleRate ?: 24000),
+                    format = AudioFormat.WAV,
+                )
+            } else {
+                response
+            }
+
             val written = runCatching {
                 directory.mkdirs()
-                val temp = File(directory, key + TEMP_SUFFIX)
-                temp.writeBytes(encodeEntry(response))
-                val target = File(directory, key)
-                if (temp.renameTo(target)) {
-                    true
-                } else {
-                    temp.delete()
-                    false
-                }
+                writeAtomically(
+                    File(directory, key + audioExtension(stored.format)),
+                    stored.audioData,
+                ) && writeAtomically(
+                    File(directory, key + META_SUFFIX),
+                    json.encodeToString(
+                        TtsCacheMeta.serializer(),
+                        TtsCacheMeta(
+                            text = text,
+                            format = stored.format,
+                            sampleRate = stored.sampleRate,
+                            durationSeconds = stored.duration,
+                            createdAt = System.currentTimeMillis(),
+                        ),
+                    ).toByteArray(Charsets.UTF_8),
+                )
             }.getOrDefault(false)
+
             if (!written) {
                 Log.w(TAG, "write cache entry failed: $key")
+                remove(key)
                 return@withContext
             }
-            evictIfNeeded()
+            lru.evictIfNeeded()
         }
+    }
+
+    /** 删除一条缓存（音频 + 元数据）。 */
+    suspend fun remove(key: String) = withContext(Dispatchers.IO) {
+        if (!isValidKey(key)) return@withContext
+        val meta = readMeta(key)
+        val audio = meta?.let { File(directory, key + audioExtension(it.format)) }
+        audio?.delete()
+        File(directory, key + META_SUFFIX).delete()
+        Unit
     }
 
     /** 清空整个磁盘缓存。 */
     suspend fun clear() {
-        withContext(Dispatchers.IO) {
-            runCatching {
-                directory.listFiles()?.forEach { it.delete() }
-            }
-        }
+        lru.clear()
     }
 
-    /** 总大小超过上限时，按 mtime 从旧到新删到上限以下。跳过尚未生效的临时文件。 */
-    private fun evictIfNeeded() {
+    /** 清理「写到一半」留下的残留：同基名必须同时有音频和元数据。 */
+    suspend fun removeOrphans(): Int = withContext(Dispatchers.IO) {
+        // 音频后缀有五种，无法用「固定必需后缀」表达，所以这里自己按组判断：
+        // 组里同时有 .json 和至少一个已知音频后缀才算完整。
         runCatching {
-            val files = directory.listFiles()
-                ?.filter { it.isFile && !it.name.endsWith(TEMP_SUFFIX) }
-                .orEmpty()
-            var totalBytes = files.sumOf { it.length() }
-            if (totalBytes <= MAX_CACHE_BYTES) return@runCatching
-
-            files.sortedBy { it.lastModified() }.forEach { file ->
-                if (totalBytes <= MAX_CACHE_BYTES) return@runCatching
-                val length = file.length()
-                if (file.delete()) totalBytes -= length
+            var removed = 0
+            lru.list().groupBy { it.key }.forEach { (key, infos) ->
+                val names = infos.map { it.file.name }.toSet()
+                val hasMeta = (key + META_SUFFIX) in names
+                val hasAudio = AudioFormat.entries.any { (key + audioExtension(it)) in names }
+                if (hasMeta && hasAudio) return@forEach
+                infos.forEach { info ->
+                    if (info.file.delete()) removed++
+                }
             }
-        }.onFailure { Log.w(TAG, "evict failed", it) }
+            if (removed > 0) Log.i(TAG, "removed $removed orphan file(s)")
+            removed
+        }.onFailure { Log.w(TAG, "removeOrphans failed", it) }
+            .getOrDefault(0)
     }
 
-    private fun encodeEntry(response: TTSResponse): ByteArray {
-        val header = ByteBuffer.allocate(HEADER_SIZE)
-            .put(MAGIC)
-            .put(response.format.ordinal.toByte())
-            .putInt(response.sampleRate ?: 0)
-            .array()
-        return header + response.audioData
+    /** 供管理页：列出全部有效条目。 */
+    suspend fun listEntries(): List<TtsCacheEntry> = withContext(Dispatchers.IO) {
+        lru.list()
+            .filter { it.file.name.endsWith(META_SUFFIX) }
+            .mapNotNull { info ->
+                val key = info.key
+                val meta = readMeta(key) ?: return@mapNotNull null
+                val audio = File(directory, key + audioExtension(meta.format))
+                if (!audio.isFile) return@mapNotNull null
+                TtsCacheEntry(
+                    key = key,
+                    text = meta.text,
+                    audioFile = audio,
+                    durationMs = (meta.durationSeconds ?: 0f).let { (it * 1000).toLong() },
+                    sizeBytes = info.size + audio.length(),
+                    lastUsed = maxOf(info.lastUsed, audio.lastModified()),
+                )
+            }
+            .sortedByDescending { it.lastUsed }
     }
 
-    private fun readEntry(file: File): TTSResponse? {
-        val bytes = file.readBytes()
-        // 只有文件头说明音频是空的，直接当损坏处理
-        if (bytes.size <= HEADER_SIZE) return null
+    private fun readMeta(key: String): TtsCacheMeta? {
+        val file = File(directory, key + META_SUFFIX)
+        if (!file.isFile) return null
+        return runCatching {
+            json.decodeFromString(TtsCacheMeta.serializer(), file.readText())
+        }.getOrNull()
+    }
 
-        val buffer = ByteBuffer.wrap(bytes)
-        val magic = ByteArray(MAGIC.size).also { buffer.get(it) }
-        if (!magic.contentEquals(MAGIC)) return null
-
-        val formatOrdinal = buffer.get().toInt() and 0xFF
-        val sampleRate = buffer.getInt()
-        val audioData = bytes.copyOfRange(HEADER_SIZE, bytes.size)
-        if (audioData.isEmpty()) return null
-
-        val format = AudioFormat.entries.getOrNull(formatOrdinal) ?: return null
-        return TTSResponse(
-            audioData = audioData,
-            format = format,
-            sampleRate = sampleRate.takeIf { it > 0 },
-        )
+    private fun writeAtomically(target: File, bytes: ByteArray): Boolean {
+        val temp = File(target.parentFile, target.name + TEMP_SUFFIX)
+        return runCatching {
+            temp.writeBytes(bytes)
+            if (temp.renameTo(target)) {
+                true
+            } else {
+                temp.delete()
+                false
+            }
+        }.getOrDefault(false)
     }
 
     /** 只接受 64 位小写十六进制，避免 key 被当成相对路径写到缓存目录外面。 */
@@ -143,6 +205,8 @@ class TtsDiskCache(context: Context) {
         key.length == 64 && key.all { it in '0'..'9' || it in 'a'..'f' }
 
     companion object {
+        private val json = Json { ignoreUnknownKeys = true }
+
         /**
          * 「供应商指纹 + 分片文本」→ 磁盘缓存键（SHA-256 十六进制，64 字符）。
          *
@@ -167,5 +231,77 @@ class TtsDiskCache(context: Context) {
                 }
             }
         }
+
+        /** 每种格式的落盘后缀；WAV 也覆盖 PCM（写入前已补头）。 */
+        internal fun audioExtension(format: AudioFormat): String = when (format) {
+            AudioFormat.MP3 -> ".mp3"
+            AudioFormat.WAV -> ".wav"
+            AudioFormat.OGG -> ".ogg"
+            AudioFormat.AAC -> ".aac"
+            AudioFormat.OPUS -> ".opus"
+            AudioFormat.PCM -> ".wav"
+        }
     }
+}
+
+/** 一条磁盘缓存的完整信息，供管理页展示。 */
+data class TtsCacheEntry(
+    val key: String,
+    val text: String,
+    val audioFile: File,
+    val durationMs: Long,
+    val sizeBytes: Long,
+    val lastUsed: Long,
+)
+
+/** `<key>.json` 的内容。 */
+@Serializable
+internal data class TtsCacheMeta(
+    val text: String,
+    val format: AudioFormat,
+    val sampleRate: Int? = null,
+    val durationSeconds: Float? = null,
+    val createdAt: Long = 0L,
+)
+
+/** 裸 PCM 补 WAV 头。与 AudioPlayer 里那份逻辑一致，抽出来供缓存落盘使用。 */
+internal object PcmWave {
+    fun pcmToWav(
+        pcm: ByteArray,
+        sampleRate: Int,
+        channels: Int = 1,
+        bitsPerSample: Int = 16,
+    ): ByteArray {
+        val byteRate = sampleRate * channels * bitsPerSample / 8
+        val out = ByteArrayOutputStream()
+        with(out) {
+            write("RIFF".toByteArray())
+            write(intToBytes(36 + pcm.size))
+            write("WAVE".toByteArray())
+            write("fmt ".toByteArray())
+            write(intToBytes(16))
+            write(shortToBytes(1))
+            write(shortToBytes(channels.toShort()))
+            write(intToBytes(sampleRate))
+            write(intToBytes(byteRate))
+            write(shortToBytes((channels * bitsPerSample / 8).toShort()))
+            write(shortToBytes(bitsPerSample.toShort()))
+            write("data".toByteArray())
+            write(intToBytes(pcm.size))
+            write(pcm)
+        }
+        return out.toByteArray()
+    }
+
+    private fun intToBytes(value: Int) = byteArrayOf(
+        (value and 0xFF).toByte(),
+        ((value shr 8) and 0xFF).toByte(),
+        ((value shr 16) and 0xFF).toByte(),
+        ((value shr 24) and 0xFF).toByte(),
+    )
+
+    private fun shortToBytes(value: Short) = byteArrayOf(
+        (value.toInt() and 0xFF).toByte(),
+        ((value.toInt() shr 8) and 0xFF).toByte(),
+    )
 }
