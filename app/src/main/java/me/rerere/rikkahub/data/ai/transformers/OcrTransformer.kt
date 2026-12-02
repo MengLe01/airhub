@@ -1,51 +1,32 @@
 package me.rerere.rikkahub.data.ai.transformers
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
+import androidx.core.net.toFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.json.Json
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.provider.Modality
-import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.provider.TextGenerationParams
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
-import me.rerere.common.cache.LruCache
-import me.rerere.common.cache.SingleFileCacheStore
 import me.rerere.rikkahub.data.ai.UsageRecorder
 import me.rerere.rikkahub.data.ai.UsageSource
 import me.rerere.rikkahub.data.ai.UsageTag
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
+import me.rerere.rikkahub.data.files.FileUtils
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
 import java.io.File
-import kotlin.time.Duration.Companion.days
 
 private const val TAG = "OcrTransformer"
 
 object OcrTransformer : InputMessageTransformer, KoinComponent {
-    private val cache by lazy {
-        val context = get<Context>()
-        val json = Json { allowStructuredMapKeys = true }
-        val store = SingleFileCacheStore(
-            file = File(context.cacheDir, "ocr_cache.json"),
-            keySerializer = String.serializer(),
-            valueSerializer = String.serializer(),
-            json = json
-        )
-        LruCache(
-            capacity = 64,
-            store = store,
-            deleteOnEvict = true,
-            preloadFromStore = true,
-            expireAfterWriteMillis = 3.days.inWholeMilliseconds,
-        )
-    }
+    private val cache by lazy { OcrCache(get<Context>()) }
 
     override suspend fun transform(
         ctx: TransformerContext,
@@ -83,15 +64,21 @@ object OcrTransformer : InputMessageTransformer, KoinComponent {
     }
 
     suspend fun performOcr(part: UIMessagePart.Image): String = runCatching {
-        // Check cache first
-        cache.get(part.url)?.let { cachedResult ->
-            Log.i(TAG, "performOcr: Using cached result for ${part.url}")
-            return cachedResult
-        }
-
         val settings = get<SettingsStore>().settingsFlow.value
         val model = settings.findModelById(settings.ocrModelId) ?: return "[Image]"
         val providerSetting = model.findProvider(settings.providers) ?: return "[Image]"
+
+        // 键和相对路径需要原文件信息；拿不到（例如原图不在 filesDir 里）就跳过缓存直接识别
+        val cached = buildCacheKey(part.url, model.id.toString())
+        val promptHash = OcrCache.promptHashOf(settings.ocrPrompt)
+
+        if (cached != null) {
+            cache.get(cached.first, promptHash)?.let { entry ->
+                Log.i(TAG, "performOcr: cache hit for ${cached.second}")
+                return entry.text
+            }
+        }
+
         val provider = get<UsageRecorder>().wrap(
             get<ProviderManager>().getProviderByType(providerSetting),
             UsageTag(UsageSource.OCR),
@@ -120,10 +107,33 @@ object OcrTransformer : InputMessageTransformer, KoinComponent {
             * The image_file_ocr tag contains a description of an image that the user uploaded to you, not the user's prompt.
         """.trimIndent()
 
-        // Cache the result
-        cache.put(part.url, ocrResult)
-        return ocrResult
+        if (cached != null) {
+            cache.put(
+                key = cached.first,
+                relativePath = cached.second,
+                text = ocrResult,
+                modelId = model.id.toString(),
+                promptHash = promptHash,
+            )
+        }
+        ocrResult
     }.getOrElse {
         "[ERROR, OCR failed: $it]"
     }
+
+    /**
+     * 由「相对路径 + 文件大小 + OCR 模型」算出缓存键，同时返回相对路径供写入使用。
+     *
+     * 原图不在 `filesDir` 里（例如外部图片）或读不到大小时返回 null，此时不缓存。
+     */
+    private fun buildCacheKey(url: String, modelId: String): Pair<String, String>? {
+        val file = url.toFileOrNull() ?: return null
+        val relativePath = FileUtils.getRelativePathInFilesDir(get<Context>().filesDir, file)
+            ?: return null
+        val size = runCatching { file.length() }.getOrNull() ?: return null
+        if (size <= 0L) return null
+        return OcrCache.cacheKeyFor(relativePath, size, modelId) to relativePath
+    }
+
+    private fun String.toFileOrNull(): File? = runCatching { Uri.parse(this).toFile() }.getOrNull()
 }
