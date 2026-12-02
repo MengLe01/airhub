@@ -743,6 +743,7 @@
   <string name="setting_files_page_clean_failed_toast">Some files could not be cleaned</string>
   <string name="setting_files_page_clean_older_than_days">Older than %1$d days</string>
   <string name="setting_files_page_clean_range_description">Select files to permanently delete. This action cannot be undone.</string>
+  <string name="setting_files_page_clean_cache_description">Clears all cache in this section. Cache rebuilds automatically and does not affect conversations.</string>
   <string name="setting_files_page_clean_title">Clean files?</string>
   <string name="setting_files_page_cleaned_toast">Files cleaned</string>
   <string name="setting_files_page_delete_action">Delete</string>
@@ -751,6 +752,13 @@
   <string name="setting_files_page_delete_file_title">Delete File</string>
   <string name="setting_files_page_deleted_toast">Deleted</string>
   <string name="setting_files_page_folder_upload">Upload</string>
+  <string name="setting_files_page_folder_ocr">OCR cache</string>
+  <string name="setting_files_page_folder_tts">TTS cache</string>
+  <string name="setting_files_page_no_ocr_cache">No OCR cache</string>
+  <string name="setting_files_page_no_tts_cache">No TTS cache</string>
+  <string name="setting_files_page_delete_cache_title">Delete cache</string>
+  <string name="setting_files_page_detail_ocr_title">OCR details</string>
+  <string name="setting_files_page_detail_tts_title">Speech details</string>
   <string name="setting_files_page_no_files">No Files</string>
   <string name="setting_files_page_title">File Management</string>
   <string name="setting_mcp_page_add_header">Add Header</string>

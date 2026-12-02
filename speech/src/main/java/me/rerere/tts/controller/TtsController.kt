@@ -518,7 +518,8 @@ class TtsController(
             }
             val response = synthesizeWithRetry(provider, chunk)
             if (diskCacheKey.isNotBlank()) {
-                diskCache.put(diskCacheKey, response)
+                // 文本一并落盘：管理页要显示「这段音频对应的文字」，没有它就没法对应
+                diskCache.put(diskCacheKey, chunk.text, response)
             }
             response
         }

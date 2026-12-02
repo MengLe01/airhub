@@ -1,12 +1,11 @@
 package me.rerere.rikkahub.ui.pages.setting
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -18,16 +17,18 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -42,12 +43,11 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -66,6 +67,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
@@ -77,15 +79,27 @@ import me.rerere.hugeicons.stroke.FileAudio
 import me.rerere.hugeicons.stroke.FileVideo
 import me.rerere.hugeicons.stroke.FolderOpen
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.Screen
+import me.rerere.rikkahub.data.ai.transformers.OcrCache
+import me.rerere.rikkahub.data.ai.transformers.OcrCacheListItem
 import me.rerere.rikkahub.data.db.entity.ManagedFileEntity
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.ui.components.ai.ExtensionEmptyState
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
+import me.rerere.rikkahub.ui.components.ui.PagerTabs
 import me.rerere.rikkahub.ui.context.LocalToaster
+import me.rerere.rikkahub.ui.pages.setting.files.CacheDetailSheet
+import me.rerere.rikkahub.ui.pages.setting.files.CacheKind
+import me.rerere.rikkahub.ui.pages.setting.files.FilesTab
+import me.rerere.rikkahub.ui.pages.setting.files.OcrCacheCard
+import me.rerere.rikkahub.ui.pages.setting.files.TtsCacheCard
+import me.rerere.rikkahub.ui.pages.setting.files.rememberCacheAudioPlayer
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.fileSizeToString
+import me.rerere.tts.controller.TtsCacheEntry
+import me.rerere.tts.controller.TtsDiskCache
 import org.koin.compose.koinInject
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -95,52 +109,116 @@ import java.util.concurrent.TimeUnit
 fun SettingFilesPage(
     filesManager: FilesManager = koinInject(),
 ) {
+    val context = LocalContext.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val gridState = rememberLazyStaggeredGridState()
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
-    val folders = remember { listOf(FileFolders.UPLOAD) }
 
-    // 预先获取字符串资源
+    val ocrCache = remember { OcrCache(context) }
+    val ttsCache = remember { TtsDiskCache(context) }
+    val audioPlayer = rememberCacheAudioPlayer(context)
+
     val deletedToast = stringResource(R.string.setting_files_page_deleted_toast)
     val deleteFailedToast = stringResource(R.string.setting_files_page_delete_failed_toast)
     val cleanedToast = stringResource(R.string.setting_files_page_cleaned_toast)
     val cleanFailedToast = stringResource(R.string.setting_files_page_clean_failed_toast)
 
+    // 三个分区用横向分页承载，和备份页一致：可以左右滑动，也可以点上面的胶囊
+    val pagerState = rememberPagerState { FilesTab.entries.size }
+    // targetPage 在滑动开始时就已经切好，用它驱动扫描可以避免滑到一半才加载
+    val selectedTab = FilesTab.entries[pagerState.targetPage]
+
     var selectedFolder by remember { mutableStateOf(FileFolders.UPLOAD) }
-    var pendingDelete by remember { mutableStateOf<ManagedFileEntity?>(null) }
+    var pendingDeleteUpload by remember { mutableStateOf<ManagedFileEntity?>(null) }
+    var pendingDeleteOcr by remember { mutableStateOf<OcrCacheListItem?>(null) }
+    var pendingDeleteTts by remember { mutableStateOf<TtsCacheEntry?>(null) }
     var showCleanSheet by remember { mutableStateOf(false) }
     var selectedCleanRange by remember { mutableStateOf(CleanRange.DAYS_7) }
+    var cleanTarget by remember { mutableStateOf(CleanTarget.FOLDER) }
+    // 详情面板的当前条目；null 表示不显示
+    var detailOcr by remember { mutableStateOf<OcrCacheListItem?>(null) }
+    var detailTts by remember { mutableStateOf<TtsCacheEntry?>(null) }
+
     val files by filesManager.observe(selectedFolder).collectAsState(initial = emptyList())
 
-    if (pendingDelete != null) {
-        val target = pendingDelete!!
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text(stringResource(R.string.setting_files_page_delete_file_title)) },
-            text = { Text(target.displayName) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        scope.launch {
-                            val ok = filesManager.delete(target.id, deleteFromDisk = true)
-                            if (ok) {
-                                toaster.show(deletedToast)
-                            } else {
-                                toaster.show(deleteFailedToast)
-                            }
-                            pendingDelete = null
-                        }
-                    }
-                ) {
-                    Text(stringResource(R.string.setting_files_page_delete_action))
+    var ocrEntries by remember { mutableStateOf<List<OcrCacheListItem>>(emptyList()) }
+    var ttsEntries by remember { mutableStateOf<List<TtsCacheEntry>>(emptyList()) }
+    // 两个分区的加载状态分开：横向分页会把相邻页一起组合，共用一个标志会让另一页误显示加载中
+    var ocrLoading by remember { mutableStateOf(false) }
+    var ttsLoading by remember { mutableStateOf(false) }
+
+    // 切到缓存 tab 时才扫描目录：扫描要 stat 每个文件，不必在进页面时就做
+    LaunchedEffect(selectedTab) {
+        // 换分区时停掉上一个分区的试听，避免声音留在别的 tab 里
+        audioPlayer.stop()
+        when (selectedTab) {
+            FilesTab.OCR -> {
+                ocrLoading = true
+                ttsCache.removeOrphans()
+                ocrEntries = ocrCache.listEntries()
+                ocrLoading = false
+            }
+            FilesTab.TTS -> {
+                ttsLoading = true
+                ttsCache.removeOrphans()
+                ttsEntries = ttsCache.listEntries()
+                ttsLoading = false
+            }
+            FilesTab.UPLOAD -> Unit
+        }
+    }
+
+    suspend fun reloadCache(tab: FilesTab) {
+        when (tab) {
+            FilesTab.OCR -> ocrEntries = ocrCache.listEntries()
+            FilesTab.TTS -> ttsEntries = ttsCache.listEntries()
+            FilesTab.UPLOAD -> Unit
+        }
+    }
+
+    pendingDeleteUpload?.let { target ->
+        ConfirmDeleteDialog(
+            title = stringResource(R.string.setting_files_page_delete_file_title),
+            message = target.displayName,
+            onConfirm = {
+                scope.launch {
+                    val ok = filesManager.delete(target.id, deleteFromDisk = true)
+                    toaster.show(if (ok) deletedToast else deleteFailedToast)
+                    pendingDeleteUpload = null
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) {
-                    Text(stringResource(R.string.setting_files_page_cancel_action))
+            onDismiss = { pendingDeleteUpload = null },
+        )
+    }
+
+    pendingDeleteOcr?.let { target ->
+        ConfirmDeleteDialog(
+            title = stringResource(R.string.setting_files_page_delete_cache_title),
+            message = target.entry.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty(),
+            onConfirm = {
+                scope.launch {
+                    ocrCache.remove(target.key)
+                    reloadCache(FilesTab.OCR)
+                    pendingDeleteOcr = null
                 }
-            }
+            },
+            onDismiss = { pendingDeleteOcr = null },
+        )
+    }
+
+    pendingDeleteTts?.let { target ->
+        ConfirmDeleteDialog(
+            title = stringResource(R.string.setting_files_page_delete_cache_title),
+            message = target.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty(),
+            onConfirm = {
+                scope.launch {
+                    audioPlayer.stop()
+                    ttsCache.remove(target.key)
+                    reloadCache(FilesTab.TTS)
+                    pendingDeleteTts = null
+                }
+            },
+            onDismiss = { pendingDeleteTts = null },
         )
     }
 
@@ -155,21 +233,66 @@ fun SettingFilesPage(
         ) {
             CleanFilesSheet(
                 selectedRange = selectedCleanRange,
+                allowRangeSelection = cleanTarget == CleanTarget.FOLDER,
                 onRangeSelected = { selectedCleanRange = it },
                 onClean = {
                     showCleanSheet = false
                     scope.launch {
-                        val ok = selectedCleanRange.days?.let { days ->
-                            filesManager.deleteOlderThan(
-                                folder = selectedFolder,
-                                cutoffMillis = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(days.toLong()),
-                            )
-                        } ?: filesManager.deleteAll(selectedFolder)
-                        toaster.show(if (ok) cleanedToast else cleanFailedToast)
+                        when (cleanTarget) {
+                            CleanTarget.FOLDER -> {
+                                val ok = selectedCleanRange.days?.let { days ->
+                                    filesManager.deleteOlderThan(
+                                        folder = selectedFolder,
+                                        cutoffMillis = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(days.toLong()),
+                                    )
+                                } ?: filesManager.deleteAll(selectedFolder)
+                                toaster.show(if (ok) cleanedToast else cleanFailedToast)
+                            }
+
+                            CleanTarget.OCR -> {
+                                ocrCache.clear()
+                                reloadCache(FilesTab.OCR)
+                                toaster.show(cleanedToast)
+                            }
+
+                            CleanTarget.TTS -> {
+                                audioPlayer.stop()
+                                ttsCache.clear()
+                                reloadCache(FilesTab.TTS)
+                                toaster.show(cleanedToast)
+                            }
+                        }
                     }
                 },
             )
         }
+    }
+
+    // 详情面板：OCR 与 TTS 共用同一个布局，只是顶部区域不同
+    detailOcr?.let { item ->
+        CacheDetailSheet(
+            kind = CacheKind.OCR,
+            text = item.entry.text,
+            sizeBytes = item.sizeBytes,
+            imageFile = resolveSourceFile(context.filesDir, item.entry.relativePath),
+            audioFile = null,
+            audioKey = null,
+            audioPlayer = audioPlayer,
+            onDismiss = { detailOcr = null },
+        )
+    }
+
+    detailTts?.let { item ->
+        CacheDetailSheet(
+            kind = CacheKind.TTS,
+            text = item.text,
+            sizeBytes = item.sizeBytes,
+            imageFile = null,
+            audioFile = item.audioFile,
+            audioKey = item.key,
+            audioPlayer = audioPlayer,
+            onDismiss = { detailTts = null },
+        )
     }
 
     Scaffold(
@@ -178,9 +301,21 @@ fun SettingFilesPage(
                 title = { Text(stringResource(R.string.setting_files_page_title)) },
                 navigationIcon = { BackButton() },
                 actions = {
+                    val hasContent = when (selectedTab) {
+                        FilesTab.UPLOAD -> files.isNotEmpty()
+                        FilesTab.OCR -> ocrEntries.isNotEmpty()
+                        FilesTab.TTS -> ttsEntries.isNotEmpty()
+                    }
                     IconButton(
-                        onClick = { showCleanSheet = true },
-                        enabled = files.isNotEmpty(),
+                        onClick = {
+                            cleanTarget = when (selectedTab) {
+                                FilesTab.UPLOAD -> CleanTarget.FOLDER
+                                FilesTab.OCR -> CleanTarget.OCR
+                                FilesTab.TTS -> CleanTarget.TTS
+                            }
+                            showCleanSheet = true
+                        },
+                        enabled = hasContent,
                     ) {
                         Icon(
                             imageVector = HugeIcons.Clean,
@@ -205,40 +340,190 @@ fun SettingFilesPage(
                     end = innerPadding.calculateEndPadding(layoutDirection),
                 )
         ) {
-            FolderRow(
-                folders = folders,
-                selectedFolder = selectedFolder,
-                onFolderSelected = { selectedFolder = it }
+            // 和备份页一致的横向分页：可以点胶囊切换，也可以左右滑动
+            PagerTabs(
+                pagerState = pagerState,
+                tabs = FilesTab.entries,
+                modifier = Modifier.padding(vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
             )
 
-            if (files.isEmpty()) {
-                ExtensionEmptyState(
-                    message = stringResource(R.string.setting_files_page_no_files),
-                    icon = HugeIcons.FolderOpen,
-                )
-            } else {
-                LazyVerticalStaggeredGrid(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        top = 8.dp,
-                        end = 16.dp,
-                        bottom = innerPadding.calculateBottomPadding() + 16.dp,
-                    ),
-                    verticalItemSpacing = 8.dp,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    state = gridState,
-                    columns = StaggeredGridCells.Fixed(2)
-                ) {
-                    items(files, key = { it.id }) { file ->
-                        FileItem(
-                            file = file,
-                            fileOnDisk = filesManager.getFile(file),
-                            onDelete = { pendingDelete = file }
-                        )
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) { page ->
+                when (FilesTab.entries[page]) {
+                    FilesTab.UPLOAD -> UploadTabContent(
+                        files = files,
+                        filesManager = filesManager,
+                        bottomPadding = innerPadding.calculateBottomPadding(),
+                        onDelete = { pendingDeleteUpload = it },
+                    )
+
+                    FilesTab.OCR -> {
+                        CacheTabContent(
+                            isEmpty = ocrEntries.isEmpty(),
+                            loading = ocrLoading,
+                            bottomPadding = innerPadding.calculateBottomPadding(),
+                            emptyMessage = stringResource(R.string.setting_files_page_no_ocr_cache),
+                        ) {
+                            items(ocrEntries, key = { it.key }) { item ->
+                                val sourceFile = resolveSourceFile(context.filesDir, item.entry.relativePath)
+                                OcrCacheCard(
+                                    text = item.entry.text,
+                                    sourceFile = sourceFile,
+                                    sizeBytes = item.sizeBytes,
+                                    // 点图片和点文字都进同一个详情面板：面板本来就会把原图放大显示
+                                    onOpenDetail = { detailOcr = item },
+                                    onOpenImage = { detailOcr = item },
+                                    onDelete = { pendingDeleteOcr = item },
+                                )
+                            }
+                        }
+                    }
+
+                    FilesTab.TTS -> {
+                        CacheTabContent(
+                            isEmpty = ttsEntries.isEmpty(),
+                            loading = ttsLoading,
+                            bottomPadding = innerPadding.calculateBottomPadding(),
+                            emptyMessage = stringResource(R.string.setting_files_page_no_tts_cache),
+                        ) {
+                            items(ttsEntries, key = { it.key }) { item ->
+                                TtsCacheCard(
+                                    text = item.text,
+                                    sizeBytes = item.sizeBytes,
+                                    durationMs = item.durationMs,
+                                    isPlaying = audioPlayer.isPlaying(item.key),
+                                    onTogglePlay = { audioPlayer.toggle(item.key, item.audioFile) },
+                                    onOpenDetail = { detailTts = item },
+                                    onDelete = { pendingDeleteTts = item },
+                                )
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+private enum class CleanTarget { FOLDER, OCR, TTS }
+
+/** 把相对 `filesDir` 的路径解析成实际文件；不存在（原图被删）时返回 null。 */
+private fun resolveSourceFile(filesDir: File, relativePath: String): File? {
+    if (relativePath.isBlank()) return null
+    val file = File(filesDir, relativePath)
+    return file.takeIf { it.isFile }
+}
+
+@Composable
+private fun ConfirmDeleteDialog(
+    title: String,
+    message: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Text(
+                text = message,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(stringResource(R.string.setting_files_page_delete_action))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.setting_files_page_cancel_action))
+            }
+        },
+    )
+}
+
+@Composable
+private fun UploadTabContent(
+    files: List<ManagedFileEntity>,
+    filesManager: FilesManager,
+    bottomPadding: Dp,
+    onDelete: (ManagedFileEntity) -> Unit,
+) {
+    if (files.isEmpty()) {
+        ExtensionEmptyState(
+            message = stringResource(R.string.setting_files_page_no_files),
+            icon = HugeIcons.FolderOpen,
+        )
+    } else {
+        val gridState = rememberLazyStaggeredGridState()
+        LazyVerticalStaggeredGrid(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = 8.dp,
+                end = 16.dp,
+                bottom = bottomPadding + 16.dp,
+            ),
+            verticalItemSpacing = 8.dp,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            state = gridState,
+            columns = StaggeredGridCells.Fixed(2)
+        ) {
+            items(files, key = { it.id }) { file ->
+                FileItem(
+                    file = file,
+                    fileOnDisk = filesManager.getFile(file),
+                    onDelete = { onDelete(file) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CacheTabContent(
+    isEmpty: Boolean,
+    loading: Boolean,
+    bottomPadding: Dp,
+    emptyMessage: String,
+    content: LazyStaggeredGridScope.() -> Unit,
+) {
+    when {
+        loading -> Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator()
+        }
+
+        isEmpty -> ExtensionEmptyState(
+            message = emptyMessage,
+            icon = HugeIcons.FolderOpen,
+        )
+
+        else -> {
+            val gridState = rememberLazyStaggeredGridState()
+            LazyVerticalStaggeredGrid(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    top = 8.dp,
+                    end = 16.dp,
+                    bottom = bottomPadding + 16.dp,
+                ),
+                verticalItemSpacing = 8.dp,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                state = gridState,
+                columns = StaggeredGridCells.Fixed(2),
+                content = content,
+            )
         }
     }
 }
@@ -253,6 +538,7 @@ private enum class CleanRange(val days: Int?) {
 @Composable
 private fun CleanFilesSheet(
     selectedRange: CleanRange,
+    allowRangeSelection: Boolean,
     onRangeSelected: (CleanRange) -> Unit,
     onClean: () -> Unit,
 ) {
@@ -273,31 +559,39 @@ private fun CleanFilesSheet(
                 style = MaterialTheme.typography.headlineSmall,
             )
             Text(
-                text = stringResource(R.string.setting_files_page_clean_range_description),
+                text = stringResource(
+                    if (allowRangeSelection) {
+                        R.string.setting_files_page_clean_range_description
+                    } else {
+                        R.string.setting_files_page_clean_cache_description
+                    }
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
-        CardGroup(modifier = Modifier.selectableGroup()) {
-            CleanRange.entries.forEach { range ->
-                val selected = selectedRange == range
-                item(
-                    onClick = { onRangeSelected(range) },
-                    modifier = Modifier.semantics {
-                        role = Role.RadioButton
-                        this.selected = selected
-                    },
-                    headlineContent = {
-                        Text(
-                            range.days?.let {
-                                stringResource(R.string.setting_files_page_clean_older_than_days, it)
-                            } ?: stringResource(R.string.setting_files_page_clean_all)
-                        )
-                    },
-                    // 点整行选中，单选圈自己不接收点击
-                    leadingContent = { RadioButton(selected = selected, onClick = null) },
-                )
+        if (allowRangeSelection) {
+            CardGroup(modifier = Modifier.selectableGroup()) {
+                CleanRange.entries.forEach { range ->
+                    val selected = selectedRange == range
+                    item(
+                        onClick = { onRangeSelected(range) },
+                        modifier = Modifier.semantics {
+                            role = Role.RadioButton
+                            this.selected = selected
+                        },
+                        headlineContent = {
+                            Text(
+                                range.days?.let {
+                                    stringResource(R.string.setting_files_page_clean_older_than_days, it)
+                                } ?: stringResource(R.string.setting_files_page_clean_all)
+                            )
+                        },
+                        // 点整行选中，单选圈自己不接收点击
+                        leadingContent = { RadioButton(selected = selected, onClick = null) },
+                    )
+                }
             }
         }
 
@@ -320,46 +614,6 @@ private fun CleanFilesSheet(
             Text(stringResource(R.string.setting_files_page_clean_action))
         }
     }
-}
-
-@Composable
-private fun FolderRow(
-    folders: List<String>,
-    selectedFolder: String,
-    onFolderSelected: (String) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        folders.forEach { folder ->
-            val selected = selectedFolder == folder
-            ToggleButton(
-                checked = selected,
-                onCheckedChange = { if (!selected) onFolderSelected(folder) },
-                modifier = Modifier.semantics { role = Role.Tab },
-                colors = ToggleButtonDefaults.colors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                ),
-            ) {
-                Text(
-                    text = folderDisplayName(folder),
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun folderDisplayName(folder: String): String = when (folder) {
-    FileFolders.UPLOAD -> stringResource(R.string.setting_files_page_folder_upload)
-    else -> folder
 }
 
 private val FileItemCorner = 20.dp
