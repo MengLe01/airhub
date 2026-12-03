@@ -156,6 +156,7 @@ fun ChatMessage(
     var showActionsSheet by remember { mutableStateOf(false) }
     var showSelectCopySheet by remember { mutableStateOf(false) }
     var showTranslateDialog by remember { mutableStateOf(false) }
+    var showUsageSheet by remember { mutableStateOf(false) }
     val navController = LocalNavController.current
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
@@ -236,6 +237,9 @@ fun ChatMessage(
                     onOpenActionSheet = {
                         showActionsSheet = true
                     },
+                    onOpenUsageSheet = {
+                        showUsageSheet = true
+                    },
                 )
             }
         }
@@ -245,10 +249,12 @@ fun ChatMessage(
             assistant = assistant,
         )
 
-        ProvideTextStyle(textStyle) {
-            ChatMessageNerdLine(message = message)
-        }
-
+    }
+    if (showUsageSheet) {
+        ChatMessageUsageSheet(
+            message = message,
+            onDismissRequest = { showUsageSheet = false },
+        )
     }
     if (showActionsSheet) {
         ChatMessageActionsSheet(

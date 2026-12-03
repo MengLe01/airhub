@@ -121,19 +121,29 @@ internal class AgentLoop(
     ): UIMessage {
         // 多轮工具调用共用同一条助手消息，消息上已有的 usage 和耗时来自之前的步骤。
         // 本步从清空的统计开始（merge 只适合同一次请求内的快照），再与之前的步骤累加。
-        val stepStart = base.copy(usage = null, generationTimeMs = null)
+        val stepStart = base.copy(usage = null, generationTimeMs = null, firstTokenMs = null)
         return try {
             withRetry(request.retry, onRetry = { events.emit(AgentEvent.Retrying(it)) }) {
                 // 每次重试都从本步开始时的消息重新合并，不会把重试的响应接在已经展示的半截回复后面；
                 // 各次尝试共用同一个消息 id，调用方直接覆盖即可。
                 val handler = StreamChunkHandler(params.model)
                 var attempt = stepStart
+                // 首字时延：从这次尝试发起（不是从整个 turn 开始）算到第一个 chunk 到达，到达那一刻定格。
+                // 重试会重新取时间点，统计的是真正产出内容的那一次。
+                val attemptStart = TimeSource.Monotonic.markNow()
+                var firstTokenMs: Long? = null
                 var firstChunk: TimeMark? = null
                 request.provider.streamText(request.providerSetting, messages, params).collect { chunk ->
                     try {
-                        val mark = firstChunk ?: TimeSource.Monotonic.markNow().also { firstChunk = it }
+                        val mark = firstChunk ?: TimeSource.Monotonic.markNow().also {
+                            firstChunk = it
+                            firstTokenMs = attemptStart.elapsedNow().inWholeMilliseconds
+                        }
                         attempt = handler.handle(listOf(attempt), chunk).single()
-                        preview(attempt.withStepStats(base, mark.elapsedNow()), newPartsFrom = base.parts.size)
+                        preview(
+                            attempt.withStepStats(base, mark.elapsedNow(), firstTokenMs),
+                            newPartsFrom = base.parts.size,
+                        )
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Throwable) {
@@ -141,7 +151,12 @@ internal class AgentLoop(
                         throw StreamChunkHandlingException(e)
                     }
                 }
-                attempt.withStepStats(base, firstChunk?.elapsedNow() ?: Duration.ZERO)
+                // 一个 chunk 都没收到（空流）时首字时延保持为空
+                attempt.withStepStats(
+                    stepBase = base,
+                    stepTime = firstChunk?.elapsedNow() ?: Duration.ZERO,
+                    firstTokenMs = firstTokenMs,
+                )
             }
         } catch (e: StreamChunkHandlingException) {
             throw e.cause
@@ -243,10 +258,16 @@ private fun UIMessagePart?.isModelsTurn() =
 private fun errorOutput(error: String): List<UIMessagePart> =
     listOf(UIMessagePart.Text(buildJsonObject { put("error", error) }.toString()))
 
-// 把本步的 usage 和生成耗时累加到之前步骤的统计上；接收者只带本步的 usage
-private fun UIMessage.withStepStats(stepBase: UIMessage, stepTime: Duration): UIMessage = copy(
+// 把本步的 usage 和生成耗时累加到之前步骤的统计上；接收者只带本步的 usage。
+// 首字时延不累加：多轮工具调用每轮都有一份，加起来没有意义，记第一轮（用户感知的「开口前等多久」）。
+private fun UIMessage.withStepStats(
+    stepBase: UIMessage,
+    stepTime: Duration,
+    firstTokenMs: Long? = null,
+): UIMessage = copy(
     usage = stepBase.usage.sum(usage),
     generationTimeMs = (stepBase.generationTimeMs ?: 0L) + stepTime.inWholeMilliseconds,
+    firstTokenMs = stepBase.firstTokenMs ?: firstTokenMs,
     // 上下文占用只看最后一次请求，usage 是多步累计值；本步没返回 usage 时沿用之前步骤的
     lastUsage = usage ?: stepBase.lastUsage,
     stepCount = (stepBase.stepCount ?: 0) + 1,
