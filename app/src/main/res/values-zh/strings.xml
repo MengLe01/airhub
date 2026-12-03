@@ -268,7 +268,6 @@
   <string name="chat_page_dismiss_error">关闭错误</string>
   <string name="chat_page_edit_nickname">编辑昵称</string>
   <string name="chat_page_edit_title">编辑标题</string>
-  <string name="chat_page_manual_edit_title">手动更改标题</string>
   <string name="chat_page_edit_title_warning">请先聊天再编辑标题吧</string>
   <string name="chat_page_export_format">导出格式</string>
   <string name="chat_page_export_image">导出为图片</string>
@@ -283,12 +282,12 @@
   <string name="chat_page_menu_ai_translator">AI翻译</string>
   <string name="chat_page_menu_image_generation">图像生成</string>
   <string name="chat_page_message_count">%d 条消息</string>
-  <string name="chat_page_move_to_assistant">移动到助手</string>
+  <string name="chat_page_move_to_assistant">移至助手</string>
   <string name="chat_page_new_chat">新聊天</string>
   <string name="chat_page_new_message">新消息</string>
   <string name="chat_page_nickname_placeholder">请输入昵称</string>
   <string name="chat_page_no_conversations">没有对话记录</string>
-  <string name="chat_page_regenerate_title">重新生成标题</string>
+  <string name="chat_page_regenerate_title">自动命名</string>
   <string name="chat_page_save">保存</string>
   <string name="chat_page_scroll_to_bottom">滚动到底部</string>
   <string name="chat_page_search_chats">搜索聊天</string>
@@ -453,7 +452,7 @@
   <string name="permission_permanently_denied">已永久拒绝</string>
   <string name="permission_required">必需</string>
   <string name="photo">照片</string>
-  <string name="pin_chat">置顶聊天</string>
+  <string name="pin_chat">置顶</string>
   <string name="pinned_chats">置顶</string>
   <string name="placeholder_battery_level">电池电量</string>
   <string name="placeholder_char">助手名称</string>
@@ -1120,7 +1119,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="translator_page_title">翻译</string>
   <string name="translator_page_translate">翻译</string>
   <string name="tts">语音</string>
-  <string name="unpin_chat">取消置顶聊天</string>
+  <string name="unpin_chat">取消置顶</string>
   <string name="update_card_check_failed">检查更新失败</string>
   <string name="update_card_close">关闭</string>
   <string name="update_card_downloading">正在下载，请在状态栏查看进度</string>
@@ -1277,7 +1276,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="assistant_page_local_tools_calendar_desc">让AI查询和创建日历事件</string>
   <string name="chat_message_tool_calendar_query">查询日历事件</string>
   <string name="chat_message_tool_calendar_create">创建事件: %1$s</string>
-  <string name="chat_page_move_to_folder">移动到文件夹</string>
+  <string name="chat_page_move_to_folder">移至文件夹</string>
   <string name="chat_page_remove_from_folder">移出文件夹</string>
   <string name="chat_page_create_folder">新建文件夹</string>
   <string name="chat_page_folder_name">文件夹名称</string>
