@@ -313,7 +313,7 @@ private fun ConversationItem(
 
                 DropdownMenuItem(
                     text = {
-                        Text(stringResource(id = R.string.chat_page_manual_edit_title))
+                        Text(stringResource(id = R.string.chat_page_edit_title))
                     },
                     onClick = {
                         titleState.open(conversation.title)
