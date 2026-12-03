@@ -117,12 +117,6 @@ fun ColumnScope.ChatMessageActionButtons(
             onClick = onEdit,
         )
 
-        ChatMessageActionButton(
-            icon = HugeIcons.MoreVertical,
-            contentDescription = stringResource(R.string.more_options),
-            onClick = onOpenActionSheet,
-        )
-
         // 用量详情从消息下方的常驻文字挪到了这里，图标沿用原来那行的「上下文」图标
         if (settings.displaySetting.showTokenUsage && message.usage != null) {
             ChatMessageActionButton(
@@ -131,6 +125,12 @@ fun ColumnScope.ChatMessageActionButtons(
                 onClick = onOpenUsageSheet,
             )
         }
+
+        ChatMessageActionButton(
+            icon = HugeIcons.MoreVertical,
+            contentDescription = stringResource(R.string.more_options),
+            onClick = onOpenActionSheet,
+        )
 
         ChatMessageBranchSelector(
             node = node,
