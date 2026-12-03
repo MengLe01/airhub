@@ -450,6 +450,38 @@ class AgentLoopTest {
     }
 
     @Test
+    fun `first token latency is recorded for streaming steps`() = runTest {
+        provider.stream {
+            toolCall("call-1", "search")
+            usage(100, 10)
+            finish()
+        }
+        provider.stream {
+            text("answer")
+            usage(150, 20)
+            finish()
+        }
+
+        val message = runToEnd(request(tools = listOf(tool("search")))).finished().message
+
+        // 首字时延用真实时钟测，不受 runTest 虚拟时间控制，这里只验证「多步之后仍然有记录」。
+        // 「只保留第一轮、不累加」由 withStepStats 里的 `stepBase.firstTokenMs ?: firstTokenMs` 保证
+        assertNotNull(message.firstTokenMs)
+        assertTrue(message.firstTokenMs!! >= 0)
+    }
+
+    @Test
+    fun `non-streaming steps have no first token latency`() = runTest {
+        provider.result(UIMessage.assistant("answer"), usage = TokenUsage(100, 10))
+
+        val message = runToEnd(request(stream = false)).finished().message
+
+        // 非流式服务端一次性回包，协议上没有「第一个字节先到」这回事，宁可空着也不给个假数字
+        assertNull(message.firstTokenMs)
+        assertNotNull(message.generationTimeMs)
+    }
+
+    @Test
     fun `stream retry starts the step over and keeps the message id`() = runTest {
         provider.stream {
             text("partial")

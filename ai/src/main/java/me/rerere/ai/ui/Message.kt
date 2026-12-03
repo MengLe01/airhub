@@ -29,6 +29,10 @@ data class UIMessage(
     val usage: TokenUsage? = null,
     // 模型实际生成耗时（各步从首个 chunk 到响应结束的累计），不含首 token 延迟、工具执行和审批等待
     val generationTimeMs: Long? = null,
+    // 首个 token 等了多久（发出请求到收到第一个 chunk），只记第一轮请求：
+    // 多轮工具调用时后面每轮都有一份，累加没有意义，用户关心的是「开口前等了多久」。
+    // 非流式请求拿不到这个时间（服务端一次性回包），保持为空。
+    val firstTokenMs: Long? = null,
     // 最后一次请求自己的 usage；usage 是多步累计值，看上下文占用和缓存命中要用这个
     val lastUsage: TokenUsage? = null,
     // 这条消息累计请求了多少次模型（多轮工具调用共用同一条消息）
