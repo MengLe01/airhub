@@ -4,9 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import me.rerere.hugeicons.HugeIcons
-import me.rerere.hugeicons.stroke.MusicNote03
-import me.rerere.hugeicons.stroke.Text
+import me.rerere.hugeicons.stroke.ScanText
 import me.rerere.hugeicons.stroke.Upload02
+import me.rerere.hugeicons.stroke.VolumeHigh
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.ui.PagerTab
 
@@ -22,9 +22,11 @@ import me.rerere.rikkahub.ui.components.ui.PagerTab
 internal enum class FilesTab(
     override val icon: ImageVector,
     private val labelRes: Int,
-) : PagerTab {    UPLOAD(HugeIcons.Upload02, R.string.setting_files_page_folder_upload),
-    OCR(HugeIcons.Text, R.string.setting_files_page_folder_ocr),
-    TTS(HugeIcons.MusicNote03, R.string.setting_files_page_folder_tts);
+) : PagerTab {
+    // 图标与设置里对应功能的入口保持一致：OCR 模型用扫描文字，文字转语音用喇叭
+    UPLOAD(HugeIcons.Upload02, R.string.setting_files_page_folder_upload),
+    OCR(HugeIcons.ScanText, R.string.setting_files_page_folder_ocr),
+    TTS(HugeIcons.VolumeHigh, R.string.setting_files_page_folder_tts);
 
     override val label: String
         @Composable get() = stringResource(labelRes)
