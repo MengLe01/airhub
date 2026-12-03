@@ -1648,6 +1648,7 @@
   <string name="chat_message_usage_total_input">Total input</string>
   <string name="chat_message_usage_total_cached">Total cached</string>
   <string name="chat_message_usage_total_output">Total output</string>
+  <string name="chat_message_usage_cache_hit">Cache hit</string>
   <string name="chat_message_usage_speed">Speed</string>
   <string name="chat_message_usage_duration">Duration</string>
   <string name="stats_page_usage_title">Token usage</string>

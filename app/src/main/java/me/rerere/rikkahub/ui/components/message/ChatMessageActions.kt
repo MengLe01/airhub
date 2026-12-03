@@ -46,6 +46,7 @@ import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Edit01
 import me.rerere.hugeicons.stroke.FavouriteCircle
 import me.rerere.hugeicons.stroke.GitFork
+import me.rerere.hugeicons.stroke.Layers01
 import me.rerere.hugeicons.stroke.MoreVertical
 import me.rerere.hugeicons.stroke.Refresh03
 import me.rerere.hugeicons.stroke.Share04
@@ -74,6 +75,7 @@ fun ColumnScope.ChatMessageActionButtons(
     onRegenerate: () -> Unit,
     onEdit: () -> Unit,
     onOpenActionSheet: () -> Unit,
+    onOpenUsageSheet: () -> Unit,
 ) {
     val context = LocalContext.current
     val settings = LocalSettings.current
@@ -120,6 +122,15 @@ fun ColumnScope.ChatMessageActionButtons(
             contentDescription = stringResource(R.string.more_options),
             onClick = onOpenActionSheet,
         )
+
+        // 用量详情从消息下方的常驻文字挪到了这里，图标沿用原来那行的「上下文」图标
+        if (settings.displaySetting.showTokenUsage && message.usage != null) {
+            ChatMessageActionButton(
+                icon = HugeIcons.Layers01,
+                contentDescription = stringResource(R.string.chat_message_usage_title),
+                onClick = onOpenUsageSheet,
+            )
+        }
 
         ChatMessageBranchSelector(
             node = node,
