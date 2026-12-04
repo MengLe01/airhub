@@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.pages.setting
 
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,8 +87,10 @@ import me.rerere.rikkahub.data.db.entity.ManagedFileEntity
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.ui.components.ai.ExtensionEmptyState
+import me.rerere.rikkahub.ui.components.message.openLocalFile
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
+import me.rerere.rikkahub.ui.components.ui.ImagePreviewDialog
 import me.rerere.rikkahub.ui.components.ui.PagerTabs
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.pages.setting.files.CacheDetailSheet
@@ -625,7 +628,31 @@ private fun FileItem(
     fileOnDisk: File,
     onDelete: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val toaster = LocalToaster.current
+    val fileMissingToast = stringResource(R.string.setting_files_page_file_missing)
+    // 图片点开用和聊天页一致的放大预览，其余类型交给系统打开
+    var previewing by remember { mutableStateOf(false) }
+    if (previewing) {
+        ImagePreviewDialog(
+            images = listOf(fileOnDisk.toUri().toString()),
+            onDismissRequest = { previewing = false },
+        )
+    }
+
+    val openFile: () -> Unit = {
+        if (!fileOnDisk.exists()) {
+            // 数据库还有记录但文件已不在磁盘上，给个明确提示而不是静默无反应
+            toaster.show(fileMissingToast)
+        } else if (file.mimeType.startsWith("image/")) {
+            previewing = true
+        } else {
+            context.openLocalFile(fileOnDisk.toUri().toString())
+        }
+    }
+
     Surface(
+        onClick = openFile,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(FileItemCorner),
         color = CustomColors.listItemColors.containerColor,
