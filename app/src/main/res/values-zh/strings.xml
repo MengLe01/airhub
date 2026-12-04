@@ -750,6 +750,7 @@
   <string name="setting_files_page_detail_ocr_title">OCR 详情</string>
   <string name="setting_files_page_detail_tts_title">语音详情</string>
   <string name="setting_files_page_no_files">无文件</string>
+  <string name="setting_files_page_file_missing">文件已不存在</string>
   <string name="setting_files_page_title">文件管理</string>
   <string name="setting_mcp_page_add_header">添加请求头</string>
   <string name="setting_mcp_page_add_one_to_get_started">添加一个即可开始使用</string>
