@@ -76,6 +76,15 @@ private const val TAG = "ChatList"
 private const val LoadingIndicatorKey = "LoadingIndicator"
 private const val ScrollBottomKey = "ScrollBottomKey"
 
+/**
+ * 输入区上方额外留出的一小块空白。
+ *
+ * 列表底部本来就是「输入框自身高度 + 16dp 内边距」，再垫这一截是为了让最后一条消息不贴着输入框。
+ * 用量见两处：LazyColumn 的 contentPadding，以及音量键翻页时算「被遮住的高度」——
+ * 两处必须一致，否则翻页步长会按错的可见高度算。
+ */
+private val ChatListBottomExtra = 8.dp
+
 @Composable
 fun ChatList(
     innerPadding: PaddingValues,
@@ -257,7 +266,7 @@ private fun ChatListNormal(
             if (settings.displaySetting.enableVolumeKeyScroll) {
                 // 列表视口包含标题栏和输入区遮住的部分，翻页时只按可见区域计算
                 val coveredPx = with(density) {
-                    (innerPadding.calculateTopPadding() + 32.dp + innerPadding.calculateBottomPadding()).toPx()
+                    (innerPadding.calculateTopPadding() + ChatListBottomExtra + innerPadding.calculateBottomPadding()).toPx()
                 }
                 val scrollAmount = (state.layoutInfo.viewportSize.height - coveredPx) *
                     settings.displaySetting.volumeKeyScrollRatio
@@ -370,7 +379,7 @@ private fun ChatListNormal(
                 // 顶部留白放进 contentPadding，让消息可以滚动到透明标题栏下面
                 contentPadding = PaddingValues(16.dp) + PaddingValues(
                     top = innerPadding.calculateTopPadding(),
-                    bottom = 32.dp + innerPadding.calculateBottomPadding(),
+                    bottom = ChatListBottomExtra + innerPadding.calculateBottomPadding(),
                 ),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
