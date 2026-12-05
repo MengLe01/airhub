@@ -64,6 +64,7 @@ import me.rerere.ai.util.KeyRoulette
 import me.rerere.ai.util.configureReferHeaders
 import me.rerere.ai.util.configureSessionHeaders
 import me.rerere.ai.util.encodeBase64
+import me.rerere.ai.util.forNonStreaming
 import me.rerere.ai.util.json
 import me.rerere.ai.util.logRequestBody
 import me.rerere.ai.util.mergeCustomBody
@@ -234,11 +235,16 @@ private fun StreamChunk.maxClaudeServerToolIndex(): Int? {
 
 private fun ServerToolMetadata.maxIndex(): Int? = listOfNotNull(callIndex, resultIndex).maxOrNull()
 
-class ClaudeProvider(private val client: OkHttpClient, context: Context? = null) : Provider<ProviderSetting.Claude> {
+class ClaudeProvider(
+    private val client: OkHttpClient,
+    context: Context? = null,
+    // 额度查询专用 client：独立 Dispatcher / 连接池，避免额度查询僵死时拖累聊天请求
+    private val quotaClient: OkHttpClient = client,
+) : Provider<ProviderSetting.Claude> {
     private val keyRoulette = if (context != null) KeyRoulette.lru(context) else KeyRoulette.default()
 
     override suspend fun getQuota(providerSetting: ProviderSetting.Claude): ProviderQuota? =
-        client.runQuotaQuery(providerSetting) {
+        quotaClient.runQuotaQuery(providerSetting) {
             keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
         }
 
@@ -308,7 +314,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
 
         logRequestBody(TAG, "generateText") { json.encodeToString(requestBody) }
 
-        val response = client.newCall(request).await()
+        val response = client.forNonStreaming().newCall(request).await()
         if (!response.isSuccessful) {
             throw Exception("Failed to get response: ${response.code} ${response.body?.string()}")
         }

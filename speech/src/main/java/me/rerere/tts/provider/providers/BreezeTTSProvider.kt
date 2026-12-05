@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import me.rerere.common.http.await
-import me.rerere.common.net.NetworkChangeMonitor
 import me.rerere.tts.model.AudioChunk
 import me.rerere.tts.model.AudioFormat
 import me.rerere.tts.model.TTSRequest
@@ -111,11 +110,6 @@ class BreezeTTSProvider : TTSProvider<TTSProviderSetting.Breeze> {
         // 某个音色第一次合成时服务端要预载参考音频, 实测能到 ~100s, 必须留足余量
         .readTimeout(240, TimeUnit.SECONDS)
         .build()
-
-    init {
-        // 切网/断网后清掉池里的死连接，避免朗读请求复用已失效的 socket
-        NetworkChangeMonitor.register(httpClient)
-    }
 
     override fun generateSpeech(
         context: Context,

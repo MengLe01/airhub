@@ -296,6 +296,25 @@ fun SettingPreferencesNetworkPage(vm: SettingVM = koinViewModel()) {
                             Text(stringResource(R.string.setting_page_preferences_network_auto_retry))
                         },
                     )
+
+                    switchItem(
+                        checked = settings.networkSetting.alwaysIpv4,
+                        onCheckedChange = { enabled ->
+                            vm.updateSettings {
+                                it.copy(
+                                    networkSetting = it.networkSetting.copy(
+                                        alwaysIpv4 = enabled,
+                                    ),
+                                )
+                            }
+                        },
+                        headlineContent = {
+                            Text(stringResource(R.string.setting_page_preferences_network_ip_always_ipv4))
+                        },
+                        supportingContent = {
+                            Text(stringResource(R.string.setting_page_preferences_network_ip_always_ipv4_desc))
+                        },
+                    )
                 }
             }
             item {
