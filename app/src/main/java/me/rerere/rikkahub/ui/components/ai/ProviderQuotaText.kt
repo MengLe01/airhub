@@ -36,8 +36,14 @@ private val cache = SimpleCache.builder<String, ProviderQuota>()
     .expireAfterWrite(2, TimeUnit.MINUTES)
     .build()
 
+// 查询失败后的冷却：失败结果本来不缓存，没有冷却的话每次重组都会重打一次请求。
+// 额度显示在模型列表和设置项里，滚动一下就能触发很多次重组。
+private val failureCache = SimpleCache.builder<String, String>()
+    .expireAfterWrite(20, TimeUnit.SECONDS)
+    .build()
+
 /**
- * 查询提供商的额度，结果缓存 2 分钟，失败不缓存。返回 null 表示还在查询。
+ * 查询提供商的额度，结果缓存 2 分钟，失败后冷却 20 秒。返回 null 表示还在查询。
  *
  * 调用前先用 [supportsQuota] 判断有没有额度可查。
  */
@@ -58,11 +64,17 @@ fun rememberProviderQuota(providerSetting: ProviderSetting): Result<ProviderQuot
             value = Result.success(cached)
             return@produceState
         }
+        // 失败冷却期内不重试，直接显示上次的错误
+        failureCache.getIfPresent(cacheKey)?.let {
+            value = Result.failure(IllegalStateException(it))
+            return@produceState
+        }
         value = null
         value = runCatching {
             providerManager.getProviderByType(providerSetting).getQuota(providerSetting)
                 ?: error("Quota is not available")
         }.onSuccess { cache.put(cacheKey, it) }
+            .onFailure { e -> failureCache.put(cacheKey, e.message ?: "error") }
     }
     return quota
 }
