@@ -1,6 +1,5 @@
 package me.rerere.rikkahub.ui.components.ui
 
-import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,13 +22,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.decodeFromJsonElement
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.hugeicons.HugeIcons
-import me.rerere.hugeicons.stroke.Share03
+import me.rerere.hugeicons.stroke.Copy01
+import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.migration.migrateProviderQuotaQuery
+import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.utils.JsonInstant
+import me.rerere.rikkahub.utils.writeClipboardText
+import me.rerere.ui.toast.ToastType
 import kotlin.io.encoding.Base64
 
 @Composable
@@ -37,6 +41,8 @@ fun ShareSheet(
     state: ShareSheetState,
 ) {
     val context = LocalContext.current
+    val toaster = LocalToaster.current
+    val copiedText = stringResource(R.string.copied)
     if (state.isShow) {
         ModalBottomSheet(
             onDismissRequest = {
@@ -57,22 +63,19 @@ fun ShareSheet(
                 ) {
                     Text("共享你的LLM模型", style = MaterialTheme.typography.titleLarge)
 
+                    // 点一下就把分享串（`ai-provider:v1:<base64>`）复制到剪切板。
+                    // 以前这里是拉起系统分享面板；改成复制是因为真正想「换个 app 发出去」的场景很少，
+                    // 更多是复制出来自己粘到别处，而系统分享面板在应用列表里还要再找一遍。
+                    // 要发给别人仍然可以发二维码，或者把复制到的文本粘过去。
                     IconButton(
                         onClick = {
-                            val intent = Intent(Intent.ACTION_SEND)
-                            intent.type = "text/plain"
-                            intent.putExtra(
-                                Intent.EXTRA_TEXT,
-                                state.currentProvider?.encodeForShare() ?: ""
-                            )
-                            try {
-                                context.startActivity(Intent.createChooser(intent, null))
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                            }
+                            val value = state.currentProvider?.encodeForShare().orEmpty()
+                            if (value.isEmpty()) return@IconButton
+                            context.writeClipboardText(value)
+                            toaster.show(copiedText, type = ToastType.Success)
                         }
                     ) {
-                        Icon(HugeIcons.Share03, null)
+                        Icon(HugeIcons.Copy01, null)
                     }
                 }
 
