@@ -86,10 +86,13 @@ fun Toaster(
                 }
                 AnimatedVisibility(
                     visibleState = item.visibleState,
+                    // clip = false：expand/shrinkVertically 默认会把内容裁到动画中的边界内，
+                    // 而胶囊有 6dp 阴影画在布局边界之外，默认值会在动画期间把四周的阴影切掉
+                    // （表现为刚弹出时阴影很生硬，动画结束后才变正常）。
                     enter = slideInVertically(motionScheme.defaultSpatialSpec()) { -it } +
-                        expandVertically(motionScheme.defaultSpatialSpec(), expandFrom = Alignment.Top) +
+                        expandVertically(motionScheme.defaultSpatialSpec(), expandFrom = Alignment.Top, clip = false) +
                         fadeIn(motionScheme.defaultEffectsSpec()),
-                    exit = shrinkVertically(motionScheme.fastSpatialSpec(), shrinkTowards = Alignment.Top) +
+                    exit = shrinkVertically(motionScheme.fastSpatialSpec(), shrinkTowards = Alignment.Top, clip = false) +
                         scaleOut(motionScheme.fastEffectsSpec(), targetScale = 0.9f) +
                         fadeOut(motionScheme.fastEffectsSpec()),
                 ) {
