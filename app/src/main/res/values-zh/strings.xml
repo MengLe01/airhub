@@ -959,6 +959,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="setting_provider_page_name">名称</string>
   <string name="setting_provider_page_no_models">暂无模型</string>
   <string name="setting_provider_page_no_permission">没有权限</string>
+<string name="setting_provider_page_no_valid_text">未找到有效的文本</string>
   <string name="setting_provider_page_no_qr_found">未找到有效的二维码</string>
   <string name="setting_provider_page_output_modality">输出模态</string>
   <string name="setting_provider_page_private_key">私钥</string>
@@ -975,6 +976,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="setting_provider_page_search_providers">搜索提供商</string>
   <string name="setting_provider_page_recommend">推荐提供商</string>
   <string name="setting_provider_page_select_all">全选（%1$d）</string>
+<string name="setting_provider_page_import_from_clipboard">从文本导入</string>
   <string name="setting_provider_page_select_from_gallery">从相册选择</string>
   <string name="setting_provider_page_service_account_email">服务账户邮箱</string>
   <string name="setting_provider_page_test">测试</string>
