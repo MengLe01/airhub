@@ -30,6 +30,7 @@ import me.rerere.rikkahub.data.db.AppDatabase
 import me.rerere.rikkahub.data.db.AppDatabaseFactory
 import me.rerere.rikkahub.data.db.fts.MessageFtsManager
 import me.rerere.rikkahub.data.remote.ModelsDevUpdater
+import me.rerere.rikkahub.data.remote.NetDiagnostics
 import me.rerere.rikkahub.data.remote.RemoteFileStore
 import me.rerere.rikkahub.data.remote.RikkaHubAPI
 import me.rerere.rikkahub.data.remote.SettingsProxyAuthenticator
@@ -41,6 +42,7 @@ import me.rerere.rikkahub.data.sync.S3Sync
 import me.rerere.rikkahub.data.sync.webdav.WebDavSync
 import me.rerere.rikkahub.service.memoryDreamKeepAlive
 import me.rerere.search.SearchService
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -237,6 +239,26 @@ val dataSourceModule = module {
                 redactHeader("Proxy-Authorization")
                 level = HttpLoggingInterceptor.Level.HEADERS
             })
+            // 连接池闲置寿命压到 60 秒，短于路径上中间设备的 idle timeout。
+            //
+            // OkHttp 默认是 5 分钟，源码注释写明那是「为降低延迟」调的，不是为正确性。
+            // 代价是池子留得比某些网络设备记得更久：一条连接闲置太久后，NAT / 防火墙 / AP 可能已经把
+            // 它的状态丢掉，而且不会发 FIN/RST，本地 socket 仍然显示 ESTABLISHED。于是下一次复用它时
+            // 请求写进空气，一个字节都收不到，只能干等 readTimeout——表现为「发出去一直没反应，
+            // 杀后台重开才好」。
+            //
+            // 实测复现过：两条请求之间空闲 144 秒，复用（reused=true）后零响应；立刻新建连接则
+            // 1.5 秒就收到首字节。留 60 秒就能让这类连接在后台被回收，下次请求自然重新握手
+            // （实测新连接约 0.6 秒）。
+            .connectionPool(
+                ConnectionPool(
+                    maxIdleConnections = 5,
+                    keepAliveDuration = 60,
+                    timeUnit = TimeUnit.SECONDS,
+                )
+            )
+            // 打开 Logs 页的「记录请求」时记录每条连接是新建还是复用、闲置了多久
+            .eventListenerFactory(NetDiagnostics.factoryFor { client })
             .build()
         client.also { SearchService.init(it, get()) }
     }
@@ -317,3 +339,4 @@ val dataSourceModule = module {
         get<Retrofit>().create(RikkaHubAPI::class.java)
     }
 }
+

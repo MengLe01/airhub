@@ -34,6 +34,14 @@ import okio.Source
 import okio.Timeout
 import okio.buffer
 import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/**
+ * 等响应头最多等多久。180 秒：多数 SSE 服务端收到请求后立刻回响应头，真正耗时的生成在响应头之后，
+ * 所以这个值不需要为「慢模型」留余量；但代理上游的中转（例如转发 Google）会一直等到上游出内容才
+ * 回响应头，此时它实际等于「等到首字」的上限，必须留够排队时间。180 秒是两者之间的折中。
+ */
+private const val FIRST_BYTE_TIMEOUT_SECONDS = 180L
 
 /**
  * 发起一个 SSE 请求，用法同 `EventSources.createFactory(client).newEventSource(request, listener)`。
@@ -70,6 +78,17 @@ internal class RealEventSource(
     fun connect(callFactory: Call.Factory) {
         call =
             callFactory.newCall(request).apply {
+                // 首字节超时：从发出请求到收到响应头，最多等这么久。
+                //
+                // 多数服务端会立刻回响应头（表示「收到请求、开始生成」），然后才吐字，
+                // 所以「响应头迟迟不来」往往是连接或链路上的问题，不是模型在思考。
+                // 但代理上游的中转会一直等到上游出内容才回包，对它来说这个超时就是首字上限，
+                // 因此取值要留够排队时间（见常量注释）。
+                // 不设这个超时的话，一条死连接只能干等 readTimeout 才失败。
+                //
+                // 收到响应头之后，processResponse 里会 cancel 掉这个 timeout，
+                // 因此它只约束「首字节」，不影响之后流式读的块间间隔（仍然由 readTimeout 管）。
+                timeout().timeout(FIRST_BYTE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 enqueue(this@RealEventSource)
             }
     }
