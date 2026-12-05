@@ -237,7 +237,12 @@ fun UIAvatar(
                     Button(
                         onClick = {
                             showPickOption = false
-                            urlInput = ""
+                            // 只带回在线链接：本地头像（file://，从相册选的）没有可编辑的地址，
+                            // 而这个输入框的语义就是「用这个网址当头像」，填一个本地路径会误导。
+                            // 不填也不会动到现在这张本地头像——只有点确定才会替换。
+                            urlInput = (value as? Avatar.Image)?.url
+                                ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                                .orEmpty()
                             showUrlInput = true
                         },
                         modifier = Modifier.fillMaxWidth()
