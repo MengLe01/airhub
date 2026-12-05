@@ -72,6 +72,7 @@ import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.Camera01
 import me.rerere.hugeicons.stroke.Cancel01
+import me.rerere.hugeicons.stroke.Code
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.FileImport
 import me.rerere.hugeicons.stroke.Image02
@@ -93,6 +94,7 @@ import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.ImageUtils
 import me.rerere.rikkahub.utils.plus
+import me.rerere.rikkahub.utils.readClipboardText
 import me.rerere.ui.components.RikkaConfirmDialog
 import org.koin.androidx.compose.koinViewModel
 import sh.calvin.reorderable.ReorderableItem
@@ -386,6 +388,40 @@ private fun ImportProviderButton(
                                 )
                             }
                         }
+
+                        // 次要操作：从剪切板导入。不弹输入框，直接读剪切板：
+                        // 分享出来的字符串是整段 base64，让用户往输入框里粘一坨长文本既难核对也容易截断
+                        OutlinedButton(
+                            onClick = {
+                                showImportDialog = false
+                                handleClipboardImport(
+                                    onAdd = onAdd,
+                                    toaster = toaster,
+                                    context = context
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp),
+                            shape = MaterialTheme.shapes.large
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                    imageVector = HugeIcons.Code,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = stringResource(R.string.setting_provider_page_import_from_clipboard),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
                     }
                 }
             },
@@ -401,6 +437,36 @@ private fun ImportProviderButton(
                     )
                 }
             }
+        )
+    }
+}
+
+/**
+ * 从剪切板导入供应商配置。
+ *
+ * 分享出来的格式是 `ai-provider:v1:<base64>`，整段可能上千字符，所以这里只认「整段就是它」——
+ * 不弹输入框让用户粘贴，也不在混杂的文本里搜索片段：剪错了要立刻说清楚，而不是悄悄导入一个
+ * 用户没预期的东西。空剪切板和非文本内容（`toString()` 得到 "null"）同样算无效。
+ */
+private fun handleClipboardImport(
+    onAdd: (ProviderSetting) -> Unit,
+    toaster: me.rerere.ui.toast.ToasterState,
+    context: android.content.Context
+) {
+    val raw = runCatching { context.readClipboardText() }.getOrNull().orEmpty().trim()
+    runCatching {
+        require(raw.isNotEmpty()) { "empty clipboard" }
+        decodeProviderSetting(raw)
+    }.onSuccess { setting ->
+        onAdd(setting)
+        toaster.show(
+            context.getString(R.string.setting_provider_page_import_success),
+            type = ToastType.Success
+        )
+    }.onFailure {
+        toaster.show(
+            context.getString(R.string.setting_provider_page_no_valid_text),
+            type = ToastType.Error
         )
     }
 }
