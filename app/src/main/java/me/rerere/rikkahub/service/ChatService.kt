@@ -70,6 +70,7 @@ import me.rerere.rikkahub.data.model.getAssistantOf
 import me.rerere.rikkahub.data.model.getChatModelOf
 import me.rerere.rikkahub.data.model.getStoredAssistantOf
 import me.rerere.rikkahub.data.model.insertContextCheckpoint
+import me.rerere.rikkahub.data.model.insertMessageNodeAfter
 import me.rerere.rikkahub.data.model.isAwaitingToolApproval
 import me.rerere.rikkahub.data.model.isConfigPinned
 import me.rerere.rikkahub.data.model.lastContextTokens
@@ -1509,6 +1510,53 @@ class ChatService(
             conversation
                 .editMessage(messageId, parts.replaceUserRegexes(settings.getStoredAssistantOf(conversation)))
                 .copy(updateAt = Instant.now())
+        }
+    }
+
+    /**
+     * 在 [messageId] 上新增一条助手回复：内容由用户在输入栏手写，不调用模型。
+     * 助手消息：回复作为同一节点的普通新分支写入并选中，内容只有用户输入的内容，
+     * 不继承原文（正文、工具调用都不带），只沿用原回复的模型信息。
+     * 用户消息：位置取决于这条消息的下一个节点，是助手消息就加一个分支并选中，
+     * 否则在其后插入新节点；没有下一个节点时追加到末尾。
+     */
+    suspend fun makeReply(
+        conversationId: Uuid,
+        messageId: Uuid,
+        parts: List<UIMessagePart>,
+    ) {
+        if (parts.isEmptyInputMessage()) return
+        mutate(conversationId) { conversation ->
+            val index = conversation.messageNodes.indexOfFirst { n -> n.messages.any { it.id == messageId } }
+            if (index == -1) return@mutate conversation
+            val node = conversation.messageNodes[index]
+            val isAssistant = node.role == MessageRole.ASSISTANT
+            val reply = if (isAssistant) {
+                // 手写的回复仍属于原回复的那个模型，气泡上继续显示是谁写的
+                val original = node.messages.first { it.id == messageId }
+                UIMessage(
+                    role = MessageRole.ASSISTANT,
+                    parts = parts,
+                    modelId = original.modelId,
+                    modelSnapshot = original.modelSnapshot,
+                )
+            } else {
+                UIMessage(role = MessageRole.ASSISTANT, parts = parts)
+            }
+            // 写到哪个节点：自己的节点，或者用户消息后面已经跟着的那条助手消息，
+            // 都是往那个节点里加一个分支；其余情况（后面没有节点、后面不是助手消息）
+            // 就在自己后面插一个新节点。
+            val targetNode = if (isAssistant) {
+                node
+            } else {
+                conversation.messageNodes.getOrNull(index + 1)?.takeIf { it.role == MessageRole.ASSISTANT }
+            }
+            val updated = if (targetNode != null) {
+                conversation.upsertMessage(targetNode.id, reply)
+            } else {
+                conversation.insertMessageNodeAfter(node.id, reply) ?: conversation
+            }
+            updated.copy(updateAt = Instant.now())
         }
     }
 
