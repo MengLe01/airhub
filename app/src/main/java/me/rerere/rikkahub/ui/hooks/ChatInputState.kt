@@ -15,6 +15,9 @@ class ChatInputState {
     var messageContent by mutableStateOf(listOf<UIMessagePart>())
     var editingMessage by mutableStateOf<Uuid?>(null)
 
+    /** 非空表示正在为这条用户消息手写一条助手回复（“制作回复”模式），发送时插入回复而不是发消息 */
+    var replyAnchorMessageId by mutableStateOf<Uuid?>(null)
+
     /** 编辑中的消息允许改思考内容时不为 null，见 [setContents] */
     var editingReasoning by mutableStateOf<TextFieldState?>(null)
         private set
@@ -28,9 +31,30 @@ class ChatInputState {
         editingReasoning = null
         editingParts = null
         editingAttachmentUrls = emptySet()
+        replyAnchorMessageId = null
     }
 
     fun isEditing() = editingMessage != null
+
+    fun isMakingReply() = replyAnchorMessageId != null
+
+    /** 进入“制作回复”模式：清空输入框，之后输入的内容在发送时作为一条助手回复插入 */
+    fun startMakingReply(anchorMessageId: Uuid) {
+        clearInput()
+        replyAnchorMessageId = anchorMessageId
+    }
+
+    /**
+     * 提交“制作回复”：取出目标消息和输入内容并退出该模式。
+     * 不在该模式时返回 false，调用方按普通发送处理。
+     */
+    inline fun consumeMakingReply(onSubmit: (messageId: Uuid, parts: List<UIMessagePart>) -> Unit): Boolean {
+        val messageId = replyAnchorMessageId ?: return false
+        val parts = getContents()
+        clearInput()
+        onSubmit(messageId, parts)
+        return true
+    }
 
     /** 退出编辑，保留输入的文字和新加的附件；原消息的附件仍归原消息 */
     fun exitEditing() {
@@ -48,6 +72,7 @@ class ChatInputState {
         editingMessageId = editingMessage,
         editingParts = editingParts.takeIf { editingMessage != null },
         editingReasoning = editingReasoning?.text?.toString(),
+        replyAnchorMessageId = replyAnchorMessageId,
     )
 
     fun restoreDraft(draft: ChatDraft) {
@@ -57,6 +82,7 @@ class ChatInputState {
         editingParts = draft.editingParts
         editingAttachmentUrls = draft.editingParts.orEmpty().mapNotNull { it.attachmentUrlOrNull() }.toSet()
         editingReasoning = draft.editingReasoning?.let { TextFieldState(it) }
+        replyAnchorMessageId = draft.replyAnchorMessageId
     }
 
     fun setMessageText(text: String) {

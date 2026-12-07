@@ -116,6 +116,7 @@ fun ChatMessage(
     onClearTranslation: (UIMessage) -> Unit = {},
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
+    onMakeReply: (() -> Unit)? = null,
 ) {
     val message = node.messages[node.selectIndex]
     if (message.isContextCheckpoint) {
@@ -280,6 +281,7 @@ fun ChatMessage(
                     showTranslateDialog = true
                 }
             },
+            onMakeReply = if (message.role == MessageRole.USER) onMakeReply else null,
             onDismissRequest = {
                 showActionsSheet = false
             }

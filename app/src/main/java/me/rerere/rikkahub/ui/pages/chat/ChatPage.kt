@@ -407,6 +407,7 @@ private fun ChatPageContent(
                         vm.stopGeneration()
                     },
                     onSendClick = {
+                        if (inputState.consumeMakingReply(vm::makeReply)) return@ChatInput
                         if (currentChatModel == null) {
                             toaster.show("请先选择模型", type = ToastType.Error)
                             return@ChatInput
@@ -423,6 +424,7 @@ private fun ChatPageContent(
                         inputState.clearInput()
                     },
                     onLongSendClick = {
+                        if (inputState.consumeMakingReply(vm::makeReply)) return@ChatInput
                         if (inputState.isEditing()) {
                             vm.handleMessageEdit(
                                 parts = inputState.getContents(),
@@ -465,8 +467,12 @@ private fun ChatPageContent(
                     vm.regenerateAtMessage(it)
                 },
                 onEdit = {
+                    inputState.replyAnchorMessageId = null
                     inputState.editingMessage = it.id
                     inputState.setContents(it.parts)
+                },
+                onMakeReply = {
+                    inputState.startMakingReply(it.id)
                 },
                 onForkMessage = {
                     scope.launch {
@@ -515,7 +521,7 @@ private fun ChatPageContent(
                 // 编辑消息时不收键盘，免得正在改的内容被打断；
                 // 输入框没焦点说明正在选字，也不收，否则选区会被一起清掉
                 onDismissInput = {
-                    if (!inputState.isEditing() && isInputFocused) onDismissInput()
+                    if (!inputState.isEditing() && !inputState.isMakingReply() && isInputFocused) onDismissInput()
                 },
             )
         }

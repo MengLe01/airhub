@@ -41,6 +41,7 @@ import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.BubbleChat
 import me.rerere.hugeicons.stroke.Copy01
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Edit01
@@ -241,7 +242,8 @@ fun ChatMessageActionsSheet(
     isFavorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
     onWebViewPreview: () -> Unit,
-    onDismissRequest: () -> Unit
+    onDismissRequest: () -> Unit,
+    onMakeReply: (() -> Unit)? = null
 ) {
     val tts = LocalTTSState.current
     val isSpeaking by tts.isSpeaking.collectAsState()
@@ -295,6 +297,9 @@ fun ChatMessageActionsSheet(
                 )
             }
             add(MessageSheetAction(HugeIcons.Share04, stringResource(R.string.share), onClick = onShare))
+            if (onMakeReply != null) {
+                add(MessageSheetAction(HugeIcons.BubbleChat, stringResource(R.string.make_reply), onClick = onMakeReply))
+            }
             add(MessageSheetAction(HugeIcons.GitFork, stringResource(R.string.create_fork), onClick = onFork))
             if (onToggleFavorite != null) {
                 add(

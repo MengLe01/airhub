@@ -69,6 +69,7 @@ import me.rerere.rikkahub.data.model.getAssistantOf
 import me.rerere.rikkahub.data.model.getChatModelOf
 import me.rerere.rikkahub.data.model.getStoredAssistantOf
 import me.rerere.rikkahub.data.model.insertContextCheckpoint
+import me.rerere.rikkahub.data.model.insertMessageNodeAfter
 import me.rerere.rikkahub.data.model.isAwaitingToolApproval
 import me.rerere.rikkahub.data.model.isConfigPinned
 import me.rerere.rikkahub.data.model.lastContextTokens
@@ -1502,6 +1503,33 @@ class ChatService(
             conversation
                 .editMessage(messageId, parts.replaceUserRegexes(settings.getStoredAssistantOf(conversation)))
                 .copy(updateAt = Instant.now())
+        }
+    }
+
+    /**
+     * 为 [userMessageId] 制作一条助手回复：内容由用户在输入栏手写，不调用模型。
+     * 位置取决于这条消息的下一个节点：是助手消息就加一个分支并选中，否则在其后插入新节点；
+     * 没有下一个节点时追加到末尾。
+     */
+    suspend fun makeReply(
+        conversationId: Uuid,
+        userMessageId: Uuid,
+        parts: List<UIMessagePart>,
+    ) {
+        if (parts.isEmptyInputMessage()) return
+        val reply = UIMessage(role = MessageRole.ASSISTANT, parts = parts)
+        mutate(conversationId) { conversation ->
+            val index = conversation.messageNodes.indexOfFirst { node ->
+                node.messages.any { it.id == userMessageId }
+            }
+            if (index == -1) return@mutate conversation
+            val node = conversation.messageNodes[index]
+            val next = conversation.messageNodes.getOrNull(index + 1)
+            when {
+                next == null -> conversation.upsertMessage(Uuid.random(), reply)
+                next.role == MessageRole.ASSISTANT -> conversation.upsertMessage(next.id, reply)
+                else -> conversation.insertMessageNodeAfter(node.id, reply) ?: conversation
+            }.copy(updateAt = Instant.now())
         }
     }
 

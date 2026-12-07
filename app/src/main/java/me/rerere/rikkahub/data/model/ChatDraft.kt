@@ -15,8 +15,10 @@ data class ChatDraft(
     val editingMessageId: Uuid? = null,
     val editingParts: List<UIMessagePart>? = null,
     val editingReasoning: String? = null,
+    // 非空表示正在为这条消息手写一条助手回复（“制作回复”模式）
+    val replyAnchorMessageId: Uuid? = null,
 ) {
-    fun isEmpty(): Boolean = text.isBlank() && parts.isEmpty() && editingMessageId == null
+    fun isEmpty(): Boolean = text.isBlank() && parts.isEmpty() && editingMessageId == null && replyAnchorMessageId == null
 
     /** 草稿里新加的本地附件；编辑中原消息带的附件归会话所有，不算在内 */
     fun ownedFileUrls(): Set<String> = parts.localFileUrls() - editingParts.orEmpty().localFileUrls()

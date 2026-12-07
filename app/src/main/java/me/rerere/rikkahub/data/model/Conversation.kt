@@ -175,6 +175,16 @@ internal fun Conversation.insertContextCheckpoint(afterNodeId: Uuid, summary: St
     )
 }
 
+/** 在 [afterNodeId] 节点之后插入一个消息节点；该节点已不存在时返回 null。 */
+internal fun Conversation.insertMessageNodeAfter(afterNodeId: Uuid, message: UIMessage): Conversation? {
+    val index = messageNodes.indexOfFirst { it.id == afterNodeId }
+    if (index == -1) return null
+    return copy(
+        messageNodes =
+        messageNodes.subList(0, index + 1) + message.toMessageNode() + messageNodes.subList(index + 1, messageNodes.size),
+    )
+}
+
 /** 有工具调用在等待用户审批：这一轮还没结束，排队的消息要等审批完成后再发 */
 internal val Conversation.isAwaitingToolApproval: Boolean
     get() = currentMessages.any { message -> message.getTools().any { it.isPending } }
