@@ -57,9 +57,9 @@ internal fun buildClipboardTool(context: Context): Tool = Tool(
             "write" -> {
                 val text = params["text"]?.jsonPrimitive?.contentOrNull ?: error("text is required")
                 context.writeClipboardText(text)
+                // 只回成功标记，不回显原文：模型刚把这段文字发过来，再原样返回一遍纯属重复计费
                 val payload = buildJsonObject {
                     put("success", true)
-                    put("text", text)
                 }
                 listOf(UIMessagePart.Text(payload.toString()))
             }
