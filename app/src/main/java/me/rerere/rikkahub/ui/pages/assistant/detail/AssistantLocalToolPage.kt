@@ -4,15 +4,20 @@ import android.Manifest
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -25,6 +30,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -99,11 +105,41 @@ fun AssistantLocalToolPage(id: String) {
     }
 }
 
+// 本地工具清单：设置页与加号面板紧凑模式共用，避免两处各维护一份图标和文案
+private data class LocalToolSpec(
+    val option: LocalToolOption,
+    val icon: ImageVector,
+    @param:StringRes val title: Int,
+    @param:StringRes val description: Int,
+)
+
+private val localToolSpecs: List<LocalToolSpec> = buildList {
+    add(LocalToolSpec(LocalToolOption.JavascriptEngine, HugeIcons.JavaScript, R.string.assistant_page_local_tools_javascript_engine_title, R.string.assistant_page_local_tools_javascript_engine_desc))
+    add(LocalToolSpec(LocalToolOption.TimeInfo, HugeIcons.Clock01, R.string.assistant_page_local_tools_time_info_title, R.string.assistant_page_local_tools_time_info_desc))
+    add(LocalToolSpec(LocalToolOption.Clipboard, HugeIcons.ClipboardPaste, R.string.assistant_page_local_tools_clipboard_title, R.string.assistant_page_local_tools_clipboard_desc))
+    add(LocalToolSpec(LocalToolOption.Tts, HugeIcons.VolumeHigh, R.string.assistant_page_local_tools_tts_title, R.string.assistant_page_local_tools_tts_desc))
+    add(LocalToolSpec(LocalToolOption.AskUser, HugeIcons.MessageQuestion, R.string.assistant_page_local_tools_ask_user_title, R.string.assistant_page_local_tools_ask_user_desc))
+    add(LocalToolSpec(LocalToolOption.ScreenTime, HugeIcons.SmartPhone01, R.string.assistant_page_local_tools_screen_time_title, R.string.assistant_page_local_tools_screen_time_desc))
+    add(LocalToolSpec(LocalToolOption.Calendar, HugeIcons.Calendar03, R.string.assistant_page_local_tools_calendar_title, R.string.assistant_page_local_tools_calendar_desc))
+    add(LocalToolSpec(LocalToolOption.ChartDisplay, HugeIcons.ChartLineData01, R.string.assistant_page_local_tools_chart_display_title, R.string.assistant_page_local_tools_chart_display_desc))
+    // 只有 github 渠道的 Android 11 及以上才有
+    if (PhoneUseManager.isSupported) {
+        add(LocalToolSpec(LocalToolOption.PhoneUse, HugeIcons.Tap01, R.string.assistant_page_local_tools_phone_use_title, R.string.assistant_page_local_tools_phone_use_desc))
+    }
+}
+
 @Composable
-private fun AssistantLocalToolContent(
-    innerPadding: PaddingValues,
+internal fun AssistantLocalToolContent(
     assistant: Assistant,
-    onUpdate: (Assistant) -> Unit
+    onUpdate: (Assistant) -> Unit,
+    modifier: Modifier = Modifier,
+    innerPadding: PaddingValues = PaddingValues(0.dp),
+    // 水平内边距交给调用方控制：设置页用默认 16dp；嵌进加号 sheet 时与其它子页一样由外层统一加，这里传 0
+    horizontalPadding: Dp = 16.dp,
+    // 紧凑模式：只显示「图标 + 名称 + 开关」一行、不显示介绍，行高与扩展面板里的模式注入一致
+    compact: Boolean = false,
+    // 需要跳转到系统设置前先收起承载它的弹窗（底部 sheet 里复用时由调用方提供）
+    onNavigateAway: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val toaster = LocalToaster.current
@@ -149,6 +185,7 @@ private fun AssistantLocalToolContent(
             !isFloatingChatWindowOn(context, settingsStore.settingsFlow.value)
         ) {
             toaster.show(message = floatingWindowRequiredText, type = ToastType.Warning)
+            onNavigateAway()
             navController.navigate(Screen.SettingPreferencesNotification)
             return
         }
@@ -177,19 +214,17 @@ private fun AssistantLocalToolContent(
     }
 
     fun CardGroupScope.toolItem(
-        option: LocalToolOption,
-        icon: ImageVector,
-        title: @Composable () -> Unit,
-        description: @Composable () -> Unit,
+        spec: LocalToolSpec,
+        extraDescription: (@Composable ColumnScope.() -> Unit)? = null,
     ) {
-        val checked = assistant.localTools.contains(option)
+        val checked = assistant.localTools.contains(spec.option)
         switchItem(
             checked = checked,
-            onCheckedChange = { toggleLocalTool(option, it) },
-            // 图标底色跟着开关状态变化
+            onCheckedChange = { toggleLocalTool(spec.option, it) },
             leadingContent = {
+                // 图标底色跟着开关状态变化
                 CardGroupIcon(
-                    icon = icon,
+                    icon = spec.icon,
                     containerColor = if (checked) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
@@ -202,92 +237,49 @@ private fun AssistantLocalToolContent(
                     },
                 )
             },
-            supportingContent = description,
-            headlineContent = title,
+            supportingContent = {
+                Column {
+                    Text(stringResource(spec.description))
+                    extraDescription?.invoke(this)
+                }
+            },
+            headlineContent = { Text(stringResource(spec.title)) },
         )
     }
 
-    fun CardGroupScope.toolItem(
-        option: LocalToolOption,
-        icon: ImageVector,
-        @StringRes title: Int,
-        @StringRes description: Int,
-    ) = toolItem(
-        option = option,
-        icon = icon,
-        title = { Text(stringResource(title)) },
-        description = { Text(stringResource(description)) },
-    )
-
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = horizontalPadding)
             .padding(innerPadding)
             .padding(bottom = 16.dp)
             .imePadding(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        CardGroup {
-            toolItem(
-                option = LocalToolOption.JavascriptEngine,
-                icon = HugeIcons.JavaScript,
-                title = R.string.assistant_page_local_tools_javascript_engine_title,
-                description = R.string.assistant_page_local_tools_javascript_engine_desc,
-            )
-            toolItem(
-                option = LocalToolOption.TimeInfo,
-                icon = HugeIcons.Clock01,
-                title = R.string.assistant_page_local_tools_time_info_title,
-                description = R.string.assistant_page_local_tools_time_info_desc,
-            )
-            toolItem(
-                option = LocalToolOption.Clipboard,
-                icon = HugeIcons.ClipboardPaste,
-                title = R.string.assistant_page_local_tools_clipboard_title,
-                description = R.string.assistant_page_local_tools_clipboard_desc,
-            )
-            toolItem(
-                option = LocalToolOption.Tts,
-                icon = HugeIcons.VolumeHigh,
-                title = R.string.assistant_page_local_tools_tts_title,
-                description = R.string.assistant_page_local_tools_tts_desc,
-            )
-            toolItem(
-                option = LocalToolOption.AskUser,
-                icon = HugeIcons.MessageQuestion,
-                title = R.string.assistant_page_local_tools_ask_user_title,
-                description = R.string.assistant_page_local_tools_ask_user_desc,
-            )
-            toolItem(
-                option = LocalToolOption.ScreenTime,
-                icon = HugeIcons.SmartPhone01,
-                title = R.string.assistant_page_local_tools_screen_time_title,
-                description = R.string.assistant_page_local_tools_screen_time_desc,
-            )
-            toolItem(
-                option = LocalToolOption.Calendar,
-                icon = HugeIcons.Calendar03,
-                title = R.string.assistant_page_local_tools_calendar_title,
-                description = R.string.assistant_page_local_tools_calendar_desc,
-            )
-            toolItem(
-                option = LocalToolOption.ChartDisplay,
-                icon = HugeIcons.ChartLineData01,
-                title = R.string.assistant_page_local_tools_chart_display_title,
-                description = R.string.assistant_page_local_tools_chart_display_desc,
-            )
-            // 只有 github 渠道的 Android 11 及以上才有
-            if (PhoneUseManager.isSupported) {
-                toolItem(
-                    option = LocalToolOption.PhoneUse,
-                    icon = HugeIcons.Tap01,
-                    title = { Text(stringResource(R.string.assistant_page_local_tools_phone_use_title)) },
-                    description = {
-                        Column {
-                            Text(stringResource(R.string.assistant_page_local_tools_phone_use_desc))
-                            // 开了工具但服务没开时模型调用会直接报错，在这里说明原因
+        if (compact) {
+            // 与主面板、「模式注入」用同一个 SegmentedListItem，单行高度保持一致
+            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                localToolSpecs.forEachIndexed { index, spec ->
+                    val checked = assistant.localTools.contains(spec.option)
+                    SegmentedListItem(
+                        checked = checked,
+                        onCheckedChange = { toggleLocalTool(spec.option, it) },
+                        shapes = ListItemDefaults.segmentedShapes(index = index, count = localToolSpecs.size),
+                        colors = ListItemDefaults.segmentedColors(),
+                        leadingContent = { Icon(spec.icon, contentDescription = null) },
+                        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
+                    ) {
+                        Text(stringResource(spec.title))
+                    }
+                }
+            }
+        } else {
+            CardGroup {
+                localToolSpecs.forEach { spec ->
+                    if (spec.option == LocalToolOption.PhoneUse) {
+                        // Phone Use 的描述里还要说明无障碍服务的运行状态
+                        toolItem(spec) {
                             if (LocalToolOption.PhoneUse in assistant.localTools && !phoneUseServiceOn) {
                                 Text(
                                     text = stringResource(
@@ -301,8 +293,10 @@ private fun AssistantLocalToolContent(
                                 )
                             }
                         }
-                    },
-                )
+                    } else {
+                        toolItem(spec)
+                    }
+                }
             }
         }
     }
