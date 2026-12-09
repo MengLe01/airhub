@@ -67,6 +67,7 @@ import me.rerere.hugeicons.stroke.PaintBoard
 import me.rerere.hugeicons.stroke.Settings02
 import me.rerere.hugeicons.stroke.Video01
 import me.rerere.hugeicons.stroke.Voice
+import me.rerere.hugeicons.stroke.Wrench01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.ai.mcp.McpManager
@@ -78,6 +79,7 @@ import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.lastContextTokens
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.ui.components.ui.ExtensionSelector
+import me.rerere.rikkahub.ui.pages.assistant.detail.AssistantLocalToolContent
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.hooks.ChatInputState
@@ -89,6 +91,7 @@ import org.koin.compose.koinInject
 private enum class FilesPickerPage {
     MAIN,
     MCP,
+    LOCAL_TOOLS,
     EXTENSIONS,
     SEARCH,
     SEARCH_PROVIDER,
@@ -163,6 +166,13 @@ internal fun FilesPicker(
                 onBack = { page = FilesPickerPage.MAIN },
             )
 
+            FilesPickerPage.LOCAL_TOOLS -> LocalToolPickerPage(
+                assistant = assistant,
+                onUpdateAssistant = onUpdateAssistant,
+                onBack = { page = FilesPickerPage.MAIN },
+                onDismissAll = onDismiss,
+            )
+
             FilesPickerPage.EXTENSIONS -> ExtensionPickerPage(
                 assistant = assistant,
                 settings = settings,
@@ -220,7 +230,7 @@ internal fun FilesPicker(
                 val showMcp = settings.mcpServers.isNotEmpty()
                 // 限制了上下文消息数就是滚动上下文，旧消息会自动移出，不需要压缩
                 val showCompress = assistant.contextMessageLimit <= 0
-                val itemCount = 2 + listOf(showWorkspace, showWorkspace && showCwd, showMcp, showCompress).count { it }
+                val itemCount = 3 + listOf(showWorkspace, showWorkspace && showCwd, showMcp, showCompress).count { it }
                 var itemIndex = 0
                 Column(
                     verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
@@ -287,6 +297,13 @@ internal fun FilesPicker(
                             onClick = { page = FilesPickerPage.MCP },
                         )
                     }
+
+                    // 本地工具（剪贴板、日历、TTS 等手动开关）
+                    LocalToolPickerListItem(
+                        assistant = assistant,
+                        shapes = ListItemDefaults.segmentedShapes(index = itemIndex++, count = itemCount),
+                        onClick = { page = FilesPickerPage.LOCAL_TOOLS },
+                    )
 
                     // Extensions (Quick Messages + Prompt Injections + Skills)
                     val activeCount =
@@ -457,6 +474,66 @@ private fun WorkspacePickerListItem(
                 onNavigateToManage()
             },
             onDismiss = { showSheet = false },
+        )
+    }
+}
+
+// 本地工具入口：显示已启用数量，点开进入开关子页
+@Composable
+private fun LocalToolPickerListItem(
+    assistant: Assistant,
+    shapes: ListItemShapes,
+    onClick: () -> Unit,
+) {
+    SegmentedListItem(
+        onClick = onClick,
+        shapes = shapes,
+        leadingContent = {
+            Icon(HugeIcons.Wrench01, contentDescription = null)
+        },
+        trailingContent = {
+            if (assistant.localTools.isNotEmpty()) {
+                CountBadge(count = assistant.localTools.size)
+            }
+        },
+    ) {
+        Text(stringResource(R.string.assistant_page_tab_local_tools))
+    }
+}
+
+// 本地工具选择页，作为子页面嵌在加号 sheet 里；高度与 MCP 页一致，内容过长时滚动
+@Composable
+private fun LocalToolPickerPage(
+    assistant: Assistant,
+    onUpdateAssistant: (Assistant) -> Unit,
+    onBack: () -> Unit,
+    onDismissAll: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(0.7f)
+            .padding(horizontal = 16.dp),
+    ) {
+        SheetHeader(
+            title = stringResource(R.string.assistant_page_tab_local_tools),
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(HugeIcons.ArrowLeft01, contentDescription = stringResource(R.string.back))
+                }
+            },
+        )
+        // 复用设置里的同一份本地工具开关（含权限处理）；水平内边距由外层统一给，内容传 0 避免叠加
+        AssistantLocalToolContent(
+            assistant = assistant,
+            onUpdate = onUpdateAssistant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            horizontalPadding = 0.dp,
+            // 只显示「图标 + 名称 + 开关」，行高与扩展面板里的模式注入一致
+            compact = true,
+            onNavigateAway = onDismissAll,
         )
     }
 }
