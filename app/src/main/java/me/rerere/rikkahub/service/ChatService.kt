@@ -1520,7 +1520,9 @@ class ChatService(
     ) {
         if (parts.isEmptyInputMessage()) return
         mutate(conversationId) { conversation ->
-            val node = conversation.getMessageNodeByMessageId(messageId) ?: return@mutate conversation
+            val index = conversation.messageNodes.indexOfFirst { n -> n.messages.any { it.id == messageId } }
+            if (index == -1) return@mutate conversation
+            val node = conversation.messageNodes[index]
             val isAssistant = node.role == MessageRole.ASSISTANT
             val reply = if (isAssistant) {
                 // 手写的回复仍属于原回复的那个模型，气泡上继续显示是谁写的
@@ -1534,16 +1536,18 @@ class ChatService(
             } else {
                 UIMessage(role = MessageRole.ASSISTANT, parts = parts)
             }
-            val updated = if (isAssistant) {
-                conversation.upsertMessage(node.id, reply)
+            // 写到哪个节点：自己的节点，或者用户消息后面已经跟着的那条助手消息，
+            // 都是往那个节点里加一个分支；其余情况（后面没有节点、后面不是助手消息）
+            // 就在自己后面插一个新节点。
+            val targetNode = if (isAssistant) {
+                node
             } else {
-                val index = conversation.messageNodes.indexOfFirst { it.id == node.id }
-                val next = conversation.messageNodes.getOrNull(index + 1)
-                when {
-                    next == null -> conversation.upsertMessage(Uuid.random(), reply)
-                    next.role == MessageRole.ASSISTANT -> conversation.upsertMessage(next.id, reply)
-                    else -> conversation.insertMessageNodeAfter(node.id, reply) ?: conversation
-                }
+                conversation.messageNodes.getOrNull(index + 1)?.takeIf { it.role == MessageRole.ASSISTANT }
+            }
+            val updated = if (targetNode != null) {
+                conversation.upsertMessage(targetNode.id, reply)
+            } else {
+                conversation.insertMessageNodeAfter(node.id, reply) ?: conversation
             }
             updated.copy(updateAt = Instant.now())
         }
