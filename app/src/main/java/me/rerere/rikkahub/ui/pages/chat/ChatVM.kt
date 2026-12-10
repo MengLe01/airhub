@@ -157,7 +157,7 @@ class ChatVM(
         // 被编辑的消息不在了或者内容已经变了（比如在网页端改过），按原内容合并会覆盖掉新内容
         val editingStale = editingId != null && conversation.value.getMessageNodeByMessageId(editingId)
             ?.messages?.firstOrNull { it.id == editingId }?.parts != draft.editingParts
-        // 制作回复的目标消息不在了：退化成普通草稿，避免往一个已删除的消息上写回复
+        // 新增回复的目标消息不在了：退化成普通草稿，避免往一个已删除的消息上写回复
         val replyAnchorStale = draft.replyAnchorMessageId != null &&
             conversation.value.getMessageNodeByMessageId(draft.replyAnchorMessageId!!) == null
         inputState.restoreDraft(if (editingStale || replyAnchorStale) draft.withoutEditing() else draft)
@@ -368,7 +368,7 @@ class ChatVM(
         }
     }
 
-    /** 为用户消息手写一条助手回复（不调用模型） */
+    /** 在一条消息上新增一条手写的助手回复（不调用模型） */
     fun makeReply(messageId: Uuid, parts: List<UIMessagePart>) {
         if (parts.isEmptyInputMessage()) return
         viewModelScope.launch {

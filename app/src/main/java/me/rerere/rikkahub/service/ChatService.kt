@@ -1507,29 +1507,45 @@ class ChatService(
     }
 
     /**
-     * 为 [userMessageId] 制作一条助手回复：内容由用户在输入栏手写，不调用模型。
-     * 位置取决于这条消息的下一个节点：是助手消息就加一个分支并选中，否则在其后插入新节点；
-     * 没有下一个节点时追加到末尾。
+     * 在 [messageId] 上新增一条助手回复：内容由用户在输入栏手写，不调用模型。
+     * 助手消息：回复作为同一节点的普通新分支写入并选中，内容只有用户输入的内容，
+     * 不继承原文（正文、工具调用都不带），只沿用原回复的模型信息。
+     * 用户消息：位置取决于这条消息的下一个节点，是助手消息就加一个分支并选中，
+     * 否则在其后插入新节点；没有下一个节点时追加到末尾。
      */
     suspend fun makeReply(
         conversationId: Uuid,
-        userMessageId: Uuid,
+        messageId: Uuid,
         parts: List<UIMessagePart>,
     ) {
         if (parts.isEmptyInputMessage()) return
-        val reply = UIMessage(role = MessageRole.ASSISTANT, parts = parts)
         mutate(conversationId) { conversation ->
-            val index = conversation.messageNodes.indexOfFirst { node ->
-                node.messages.any { it.id == userMessageId }
+            val node = conversation.getMessageNodeByMessageId(messageId) ?: return@mutate conversation
+            val isAssistant = node.role == MessageRole.ASSISTANT
+            val reply = if (isAssistant) {
+                // 手写的回复仍属于原回复的那个模型，气泡上继续显示是谁写的
+                val original = node.messages.first { it.id == messageId }
+                UIMessage(
+                    role = MessageRole.ASSISTANT,
+                    parts = parts,
+                    modelId = original.modelId,
+                    modelSnapshot = original.modelSnapshot,
+                )
+            } else {
+                UIMessage(role = MessageRole.ASSISTANT, parts = parts)
             }
-            if (index == -1) return@mutate conversation
-            val node = conversation.messageNodes[index]
-            val next = conversation.messageNodes.getOrNull(index + 1)
-            when {
-                next == null -> conversation.upsertMessage(Uuid.random(), reply)
-                next.role == MessageRole.ASSISTANT -> conversation.upsertMessage(next.id, reply)
-                else -> conversation.insertMessageNodeAfter(node.id, reply) ?: conversation
-            }.copy(updateAt = Instant.now())
+            val updated = if (isAssistant) {
+                conversation.upsertMessage(node.id, reply)
+            } else {
+                val index = conversation.messageNodes.indexOfFirst { it.id == node.id }
+                val next = conversation.messageNodes.getOrNull(index + 1)
+                when {
+                    next == null -> conversation.upsertMessage(Uuid.random(), reply)
+                    next.role == MessageRole.ASSISTANT -> conversation.upsertMessage(next.id, reply)
+                    else -> conversation.insertMessageNodeAfter(node.id, reply) ?: conversation
+                }
+            }
+            updated.copy(updateAt = Instant.now())
         }
     }
 

@@ -281,7 +281,12 @@ fun ChatMessage(
                     showTranslateDialog = true
                 }
             },
-            onMakeReply = if (message.role == MessageRole.USER) onMakeReply else null,
+            // 导入的会话里可能有 SYSTEM / TOOL 消息，它们没有「新增回复」的语义
+            onMakeReply = if (message.role == MessageRole.USER || message.role == MessageRole.ASSISTANT) {
+                onMakeReply
+            } else {
+                null
+            },
             onDismissRequest = {
                 showActionsSheet = false
             }
