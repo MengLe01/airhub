@@ -1,6 +1,6 @@
-HugeIcons — CloudFastWind icon
+HugeIcons
 Source: @hugeicons/core-free-icons (https://hugeicons.com)
-Used for: launcher icon foreground / monochrome, and long-press app shortcut glyphs.
+Used for: long-press app shortcut glyphs and the new-chat quick-settings tile glyph.
 License: MIT (free for personal & commercial use). Keep the notice below when redistributing.
 
 --------------------------------------------------------------------
