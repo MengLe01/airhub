@@ -5,7 +5,7 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:fillColor="#000000"
+        android:fillColor="#FFFFFF"
         android:pathData="M0,12 A12,12 0 1,0 24,12 A12,12 0 1,0 0,12 Z" />
     <group
         android:scaleX="0.6667"
@@ -14,14 +14,14 @@
         android:translateY="4">
         <path
             android:fillColor="@android:color/transparent"
-            android:strokeColor="#FFFFFF"
+            android:strokeColor="#366AB3"
             android:strokeWidth="1.5"
             android:strokeLineCap="butt"
             android:strokeLineJoin="miter"
             android:pathData="M22,12 A10,10 0 1,0 2,12 A10,10 0 1,0 22,12 Z" />
         <path
             android:fillColor="@android:color/transparent"
-            android:strokeColor="#FFFFFF"
+            android:strokeColor="#366AB3"
             android:strokeWidth="1.5"
             android:strokeLineCap="round"
             android:strokeLineJoin="round"
