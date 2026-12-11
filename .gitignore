@@ -13,3 +13,7 @@ local.properties
 .kotlin
 .workbuddy/
 airhub-release.jks
+AGENTS.local.md
+/trash/
+/todo/
+/tmp/
