@@ -21,7 +21,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +57,6 @@ import me.rerere.rikkahub.ui.components.ui.logoMorphShape
 import me.rerere.rikkahub.ui.components.ui.rememberAppLogoLayers
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.theme.CustomColors
-import me.rerere.rikkahub.utils.SoundEffectPlayer
 import me.rerere.rikkahub.utils.openUrl
 import me.rerere.rikkahub.utils.plus
 import me.rerere.ui.easteregg.EmojiBurstHost
@@ -68,23 +66,15 @@ fun SettingAboutPage() {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val context = LocalContext.current
     val navController = LocalNavController.current
-    val soundOptions = remember { listOf(R.raw.bingbingbing, R.raw.gangguan) }
-    val soundEffectPlayer = remember(context) { SoundEffectPlayer(context) }
-    DisposableEffect(soundEffectPlayer) {
-        soundEffectPlayer.preload(*soundOptions.toIntArray())
-        onDispose {
-            soundEffectPlayer.release()
-        }
-    }
     val emojiOptions = remember {
         listOf(
-            "🎉", "✨", "🌟", "💫", "🎊", "🥳", "🎈", "🎆", "🎇", "🧨",
-            "🌈", "🧧", "🎁", "🍬", "🍭", "🍉", "🍓", "🍒", "🍍", "🥭",
-            "🐱", "🐶", "🦊", "🐼", "🦁", "🐯", "🐵", "🦄",
-            "❤️", "🧡", "💛", "💚", "💙", "💜",
-            "🇨🇳", "🌏", "🌍", "🌎",
-            "🤗", "🤩", "😆", "😺", "😸", "🤡",
-            "💡", "🔥", "💥", "🚀", "⭐", "🌙"
+            "🌬️", "💨", "🌀", "🌪️", "🍃", "🌫️",
+            "☁️", "🌥️", "🌤️", "⛅", "🌦️", "🌈", "☀️",
+            "❄️", "🧊", "⛄", "🌨️",
+            "💧", "💦", "🌊", "🫧", "⛲", "🐳", "🐬", "🐟", "🐚",
+            "🌑", "🌒", "🌓", "🌔", "🌕", "🌖", "🌗", "🌘", "🌙", "🌝",
+            "💙", "🔵", "🔷", "💠", "🌐",
+            "✨", "🌟", "💫", "⭐"
         )
     }
     val logoLayers = rememberAppLogoLayers()
@@ -159,7 +149,6 @@ fun SettingAboutPage() {
                                     if (host != null && logo != null && host.isAttached && logo.isAttached) {
                                         onBurst(host.localPositionOf(logo, logo.size.center.toOffset()))
                                     }
-                                    soundEffectPlayer.play(soundOptions.random())
                                     shapeIndex++
                                 }
                                 .drawAppLogo(logoLayers)
