@@ -168,8 +168,9 @@ data class DisplaySetting(
     val showAssistantBubble: Boolean = false,
     val splitAssistantBubbleByParagraph: Boolean = false,
     val bubbleOpacity: Float = 1.0f,
-    val showModelIcon: Boolean = false,
-    val showModelName: Boolean = false,
+    // 与上游相反：默认显示模型图标与名称，需要时再手动关掉
+    val showModelIcon: Boolean = true,
+    val showModelName: Boolean = true,
     val showDateTimeInMessage: Boolean = false,
     val showCharacterCountInMessage: Boolean = true,
     val enableSidebarDateGrouping: Boolean = true,

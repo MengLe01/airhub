@@ -51,7 +51,7 @@ export function ChatMessageAvatarRow({
   }
 
   const showModelIcon = displaySetting?.showModelIcon !== false;
-  const showModelName = displaySetting?.showModelName === true;
+  const showModelName = displaySetting?.showModelName !== false;
 
   // 模型被删除后用消息上的快照；两者都没有时退回助手名称
   const modelInfo = model ?? message.modelSnapshot ?? null;
