@@ -373,10 +373,12 @@ function ChatInputInner({
       if (isGenerating) return;
       if (event.nativeEvent.isComposing) return;
 
-      // 镜像逻辑：
-      // sendOnEnter = true: Enter 发送，Shift+Enter 换行
-      // sendOnEnter = false: Shift+Enter 发送，Enter 换行
-      const shouldSend = sendOnEnter ? !event.shiftKey : event.shiftKey;
+      // Enter 族是一档从轻到重的刻度：Shift+Enter < Enter < Ctrl+Enter，
+      // sendOnEnter 决定「发送 / 换行」的分界线落在哪，于是 Shift+Enter 永远换行、Ctrl+Enter 永远发送。
+      // Shift 压过一切：Shift+Enter 与 Ctrl+Shift+Enter 都换行，交给浏览器默认行为。
+      if (event.shiftKey) return;
+
+      const shouldSend = event.ctrlKey || sendOnEnter;
       if (!shouldSend) return;
 
       event.preventDefault();
@@ -472,7 +474,8 @@ function ChatInputInner({
     [canUpload, uploadFiles],
   );
 
-  const sendHint = sendOnEnter ? t("chat.send_hint_enter") : t("chat.send_hint_newline");
+  // Shift+Enter 永远换行；Ctrl+Enter 永远发送；Enter 看开关
+  const sendHint = sendOnEnter ? t("chat.send_hint_enter") : t("chat.send_hint_ctrl_enter");
   const placeholder = ready ? t("chat.placeholder_ready") : t("chat.placeholder_not_ready");
 
   return (

@@ -62,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -69,6 +70,13 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -171,9 +179,12 @@ fun ChatInput(
         type = ModelType.CHAT,
     )
 
-    fun sendMessage() {
-        focusManager.clearFocus(force = true)
-        keyboardController?.hide()
+    // 外置键盘发送后要留着焦点继续打字，软键盘与发送按钮则照旧收起输入法
+    fun sendMessage(dismissFocus: Boolean = true) {
+        if (dismissFocus) {
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+        }
         if (loading && state.isEmpty()) onCancelClick() else onSendClick()
     }
 
@@ -280,7 +291,7 @@ fun ChatInput(
                         state = state,
                         assistant = assistant,
                         completionProviders = completionProviders,
-                        onSendMessage = { sendMessage() },
+                        onSendMessage = { dismissFocus -> sendMessage(dismissFocus) },
                         onInputFocusChange = onInputFocusChange,
                     )
 
@@ -482,12 +493,13 @@ private fun ActionIconButton(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun TextInputRow(
     state: ChatInputState,
     assistant: Assistant,
     completionProviders: List<ChatCompletionProvider>,
-    onSendMessage: () -> Unit,
+    onSendMessage: (dismissFocus: Boolean) -> Unit,
     onInputFocusChange: (Boolean) -> Unit,
 ) {
     val settings = LocalSettings.current
@@ -643,6 +655,32 @@ private fun TextInputRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("chat_input")
+                // 外置键盘：把 Enter 族看成一档从轻到重的刻度
+                //   Shift+Enter < Enter < Ctrl+Enter
+                // 开关 sendOnEnter 决定「发送」与「换行」的分界线落在哪：
+                //   关闭 → 分界线在 Enter 与 Ctrl+Enter 之间（Enter 换行、Ctrl+Enter 发送）
+                //   开启 → 分界线在 Shift+Enter 与 Enter 之间（Enter 与 Ctrl+Enter 都发送）
+                // 于是 Shift+Enter 永远换行、Ctrl+Enter 永远发送，无需单独判断。
+                //
+                // 必须用 onPreInterceptKeyBeforeSoftKeyboard（走 dispatchKeyEventPreIme，早于 IME）；
+                // 换成 onPreviewKeyEvent 时硬件键盘的 Enter 会被 IME 先消费，收不到。
+                .onPreInterceptKeyBeforeSoftKeyboard { event ->
+                    val isEnter = event.key == Key.Enter || event.key == Key.NumPadEnter
+                    if (!isEnter) return@onPreInterceptKeyBeforeSoftKeyboard false
+
+                    // Shift 压过一切：Shift+Enter 与 Ctrl+Shift+Enter 都换行，交给输入框自己处理
+                    if (event.isShiftPressed) return@onPreInterceptKeyBeforeSoftKeyboard false
+
+                    val shouldSend = event.isCtrlPressed || settings.displaySetting.sendOnEnter
+                    if (!shouldSend) return@onPreInterceptKeyBeforeSoftKeyboard false
+
+                    // 按下即发送；发送后输入框已清空，长按重复派的 KeyDown 会被 isEmpty 拦住。
+                    // 按下与抬起都吃掉，输入框就不会再插入换行。
+                    if (event.type == KeyEventType.KeyDown && !state.isEmpty()) {
+                        onSendMessage(false)
+                    }
+                    true
+                }
                 .contentReceiver(receiveContentListener)
                 .onFocusChanged {
                     isFocused = it.isFocused
@@ -659,7 +697,8 @@ private fun TextInputRow(
             ),
             onKeyboardAction = {
                 if (settings.displaySetting.sendOnEnter && !state.isEmpty()) {
-                    onSendMessage()
+                    // 软键盘回车/发送键：照旧收起输入法
+                    onSendMessage(true)
                 }
             },
             colors = TextFieldDefaults.colors().copy(
