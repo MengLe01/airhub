@@ -32,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -107,7 +106,6 @@ fun ConversationsTab(
             when (val item = conversations[index]) {
                 is ConversationListItem.PinnedHeader -> GroupHeader(
                     label = stringResource(R.string.pinned_chats),
-                    icon = HugeIcons.Pin,
                     first = index == 0,
                     modifier = Modifier.animateItem(),
                 )
@@ -143,21 +141,12 @@ private fun GroupHeader(
     label: String,
     first: Boolean,
     modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
 ) {
     Row(
         modifier = modifier.padding(start = 16.dp, top = if (first) 4.dp else 16.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,

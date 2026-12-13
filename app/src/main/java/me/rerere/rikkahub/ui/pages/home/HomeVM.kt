@@ -30,12 +30,14 @@ class HomeVM(
 ) : ViewModel() {
     // 全部会话，不按助手、不按文件夹拆分；按置顶和日期分组
     val conversations: Flow<PagingData<ConversationListItem>> = settingsStore.settingsFlow
-        .map { it.displaySetting.conversationSortOrder }
+        .map { it.displaySetting.conversationSortOrder to it.displaySetting.enableSidebarDateGrouping }
         .distinctUntilChanged()
-        .flatMapLatest { sortOrder ->
+        .flatMapLatest { (sortOrder, groupingEnabled) ->
             conversationRepo.getAllConversationsPaging(sortOrder).map { pagingData ->
-                // 目前恒为聚合分组；接入「侧边栏日期分组」设置留待后续改动
-                pagingData.withConversationHeaders(sortOrder) { context.conversationDateGroup(it, true) }
+                // 与侧边栏共用同一套分组：跟随「侧边栏范围分组」开关
+                pagingData.withConversationHeaders(sortOrder) {
+                    context.conversationDateGroup(it, groupingEnabled)
+                }
             }
         }
         .cachedIn(viewModelScope)
